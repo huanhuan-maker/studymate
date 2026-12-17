@@ -3,7 +3,7 @@
  const adapter=globalThis.StudyAdapter;if(!adapter)return;
  const documentId=crypto.randomUUID(),send=m=>chrome.runtime.sendMessage(m);
  let session={running:false},generation="",revision=0,phase="idle",message="",tickBusy=false,answerBusy=false;
- let video=null,navigating=false,mediaBlocked="",jobs=new Map(),epochAtTask="";
+ let video=null,navigating=false,mediaBlocked="",jobs=new Map(),epochAtTask="",timer=null;
  const owned=new Set();let started=new WeakSet(),workSubmission=null;
  const log=text=>send({study:"course-log",epoch:session.epoch,message:text}).catch(()=>{});
  const alive=async epoch=>{const current=await send({study:"course-state"});return current.running&&current.epoch===epoch};
@@ -100,7 +100,8 @@
   if(tickBusy)return;tickBusy=true;
   try{
    session=await send({study:"course-state"});
-   if(!session.running){stop();return}
+   if(!session.running){stop();if(timer)clearInterval(timer);timer=null;return}
+   if(!timer)timer=setInterval(tick,900);
    if(generation!==session.epoch||(session.revision||0)!==revision){if(generation!==session.epoch)stop();reset()}
    const blocker=adapter.blocker();
    const questions=adapter.questions();
@@ -164,8 +165,12 @@
   }
  });
  window.addEventListener("pagehide",stop);
- let timer=setInterval(tick,900);
  window.addEventListener("pagehide",()=>{clearInterval(timer);timer=null});
- window.addEventListener("pageshow",event=>{if(event.persisted&&!timer){timer=setInterval(tick,900);tick()}});
+ window.addEventListener("pageshow",event=>{if(event.persisted)tick()});
+ chrome.runtime.onMessage.addListener(m=>{
+  if(m.study!=="wake")return;
+  if(m.running===false){session.running=false;stop();if(timer)clearInterval(timer);timer=null}
+  tick();
+ });
  tick();
 })();

@@ -5,7 +5,7 @@ const executablePath=process.env.STUDYMATE_BROWSER;
 const failures=[],passed=[];
 async function run(){
  const ext=path.resolve("extension");
- const context=await chromium.launchPersistentContext("",{headless:true,...(executablePath?{executablePath}:{}),
+ const context=await chromium.launchPersistentContext("",{headless:true,...(executablePath?{executablePath}:{channel:"chromium"}),
   args:["--disable-extensions-except="+ext,"--load-extension="+ext,"--autoplay-policy=no-user-gesture-required"],
   viewport:{width:1280,height:900}});
  try{
@@ -189,6 +189,7 @@ async function run(){
    await root.locator("#stop").click();
   });
   fs.mkdirSync("test-results",{recursive:true});
+  await page.screenshot({path:"test-results/sidebar.png"});
   fs.writeFileSync("test-results/browser.json",JSON.stringify({passed,failures},null,2));
   assert.equal(failures.length,0,failures.join("\n"));
  }finally{await context.close()}

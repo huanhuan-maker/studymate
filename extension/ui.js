@@ -21,7 +21,7 @@
   <div id="messages" role="log"></div><div id="status" role="status">无需账号，先配置自己的 API</div><footer><div id="images"></div><textarea placeholder="提问或粘贴图片，也可说“重答第41、42题”"></textarea><button id="send">发送</button></footer></aside>`;
   document.documentElement.append(host);
   const get=id=>root.querySelector("#"+id),input=root.querySelector("textarea"),messages=get("messages");
-  let busy=false;
+  let busy=false,courseRunning=false;
   function append(text,kind=""){const n=document.createElement("div");n.className="message "+kind;n.textContent=text;messages.append(n);messages.scrollTop=messages.scrollHeight;}
   const notice=text=>get("status").textContent=text;
   const chat=magpieContextChat.create({ask:t=>append(t,"ask"),reply:t=>append(t),html:t=>{const n=document.createElement("div");n.className="message";n.innerHTML=t;messages.append(n);},editor:()=>input,notice,sync:(images,running,reading)=>{busy=running||reading;get("send").disabled=busy;get("images").replaceChildren(...images.map(src=>{const img=document.createElement("img");img.src=src;return img}));notice(reading?"读取图片中":running?"等待模型回复":"就绪")}});
@@ -41,14 +41,17 @@
   for(const id of preferenceIds)get(id).onchange=()=>chrome.storage.local.set({"study-preferences":preferences()});
   for(const id of ["course","video","quiz"])get(id).onclick=async()=>{
     const result=await chrome.runtime.sendMessage({study:"course",running:true,mode:id,...preferences()});
+    courseRunning=!!result.running;
     notice(result.error||"已启动，正在识别各框架中的视频和题目");
   };
   get("retry").onclick=()=>chrome.runtime.sendMessage({study:"retry"});
   get("stop").onclick=()=>{chrome.runtime.sendMessage({study:"course",running:false});notice("已停止，正在返回的答案不会填入")};
   chrome.runtime.onMessage.addListener(m=>{if(m.study==="toggle"){const panel=root.querySelector("aside");panel.hidden=!panel.hidden;if(!panel.hidden)input.focus()}});
   const refresh=async()=>{
+    if(root.querySelector("aside").hidden&&!courseRunning)return;
     try{
       const state=await chrome.runtime.sendMessage({study:"course-state"});
+      courseRunning=!!state.running;
       get("course-status").textContent=state.running?(state.decision?.message||"正在连接课程框架"):"助手已停止";
       get("course-log").textContent=(state.log||[]).slice(-30).map(item=>new Date(item.time).toLocaleTimeString()+" "+item.message).join("\n");
     }catch{get("course-status").textContent="扩展连接已断开，请刷新页面"}

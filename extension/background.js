@@ -15,13 +15,17 @@ async function control(m,s){
   const state=m.running?StudyCourse.create({...m,tabId:id},now,crypto.randomUUID()):
    {...old,running:false,epoch:crypto.randomUUID(),frames:{},log:old?.log||[]};
   StudyCourse.log(state,m.running?"启动 "+(m.mode||"course")+" 模式":"已停止所有框架任务",now);
-  await write(id,state);return state;
+  await write(id,state);
+  chrome.tabs.sendMessage(id,{study:"wake",running:state.running}).catch(()=>{});
+  return state;
  }
  const state=await read(id);if(!state)return {running:false,tabId:id,log:[],frames:{}};
  if(m.study==="retry"){
   if(s.frameId!==0)return {error:"请在主页面重试"};
   state.revision=(state.revision||0)+1;state.settled=0;
-  StudyCourse.log(state,"重新尝试未完成题目",now);await write(id,state);return state;
+  StudyCourse.log(state,"重新尝试未完成题目",now);await write(id,state);
+  chrome.tabs.sendMessage(id,{study:"wake",running:state.running}).catch(()=>{});
+  return state;
  }
  if(m.study==="media-claim"){
   if(!state.running||m.epoch!==state.epoch)return {accepted:false};

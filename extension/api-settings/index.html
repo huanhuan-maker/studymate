@@ -29,6 +29,12 @@
         <label for="model">模型名</label>
         <input id="model" name="model" type="text" maxlength="300" spellcheck="false" required placeholder="group/group">
 
+        <label><input name="stream" id="stream" type="checkbox" checked style="width:auto"> 流式响应（服务不支持时可关闭）</label>
+        <label for="timeout-seconds">单次等待时长（秒）</label>
+        <input id="timeout-seconds" name="timeoutSeconds" type="number" min="15" max="300" required value="90">
+        <label for="retries">网络错误或超时重试次数</label>
+        <input id="retries" name="retries" type="number" min="0" max="2" required value="1">
+        <small>默认等待 90 秒，失败后重试一次。重试可能额外消耗服务商额度。</small>
         <div class="magpie-form-actions">
           <button id="save-settings" type="submit" disabled>保存设置</button>
           <button id="restore-defaults" type="button">恢复 Magpie 默认值</button>

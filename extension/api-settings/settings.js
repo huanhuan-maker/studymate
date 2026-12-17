@@ -7,12 +7,15 @@
   const restoreButton = document.querySelector("#restore-defaults");
   const toggleKey = document.querySelector("#toggle-key");
   const status = document.querySelector("#status");
-  const { baseUrl, apiKey, model } = form.elements;
+  const { baseUrl, apiKey, model, timeoutSeconds, retries, stream } = form.elements;
 
   function fill(config) {
     baseUrl.value = config.baseUrl;
     apiKey.value = config.apiKey;
     model.value = config.model;
+    timeoutSeconds.value = config.timeoutSeconds ?? 90;
+    retries.value = config.retries ?? 1;
+    stream.checked = config.stream !== false;
   }
 
   function showStatus(message, error = false) {
@@ -37,7 +40,7 @@
     event.preventDefault();
     let config;
     try {
-      config = settings.normalize({ baseUrl: baseUrl.value, apiKey: apiKey.value, model: model.value });
+      config = settings.normalize({ baseUrl: baseUrl.value, apiKey: apiKey.value, model: model.value, timeoutSeconds: timeoutSeconds.value, retries: retries.value, stream: stream.checked });
     } catch (error) {
       showStatus(error.message, true);
       return;
@@ -45,7 +48,7 @@
 
     saveButton.disabled = true;
     restoreButton.disabled = true;
-    [baseUrl, apiKey, model].forEach((input) => { input.readOnly = true; });
+    [baseUrl, apiKey, model, timeoutSeconds, retries].forEach((input) => { input.readOnly = true; });
     try {
       fill(await settings.save(config));
       showStatus("已保存。下一次解题会使用这套配置。");
@@ -54,7 +57,7 @@
     } finally {
       saveButton.disabled = false;
       restoreButton.disabled = false;
-      [baseUrl, apiKey, model].forEach((input) => { input.readOnly = false; });
+      [baseUrl, apiKey, model, timeoutSeconds, retries].forEach((input) => { input.readOnly = false; });
     }
   });
 

@@ -11,7 +11,13 @@
   </style><aside hidden><header><strong>知伴 StudyMate</strong><button id="settings">API 设置</button><button id="close" aria-label="关闭">×</button></header>
   <nav><button id="capture">截图</button><button id="document">文档总结</button><button id="history">聊天记录</button><button id="summary">网页总结</button><button id="translate">翻译</button><button id="calculator">计算</button>
   <button id="course">一键托管 · 视频＋答题</button><button id="video">仅视频</button><button id="quiz">仅答题</button><button id="stop">停止</button>
-  <label>倍速 <select id="rate"><option>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label><label><input type="checkbox" id="jump">播完下一节</label></nav>
+  <label>倍速 <select id="rate"><option>1</option><option>1.25</option><option>1.5</option><option>1.75</option><option>2</option></select></label><label><input type="checkbox" id="jump">播完下一节</label>
+  <label><input type="checkbox" id="fill" checked>自动填答</label>
+  <label><input type="checkbox" id="submitQuiz" checked>弹题自动确认</label>
+  <label><input type="checkbox" id="submitWork">作业自动提交</label>
+  <label><input type="checkbox" id="review">复习已完成视频</label><button id="retry">重试未完成题目</button></nav>
+  <div id="course-status" role="status" style="padding:8px 12px;white-space:pre-wrap"></div>
+  <details style="padding:0 12px"><summary>查看运行记录和解题依据</summary><pre id="course-log" style="max-height:180px;overflow:auto;white-space:pre-wrap"></pre></details>
   <div id="messages" role="log"></div><div id="status" role="status">无需账号，先配置自己的 API</div><footer><div id="images"></div><textarea placeholder="提问或粘贴图片，也可说“重答第41、42题”"></textarea><button id="send">发送</button></footer></aside>`;
   document.documentElement.append(host);
   const get=id=>root.querySelector("#"+id),input=root.querySelector("textarea"),messages=get("messages");
@@ -28,19 +34,26 @@
   get("summary").onclick=()=>chat.send("请总结要点",{task:"网页总结",material:document.body.innerText.slice(0,15000)});
   get("translate").onclick=()=>{const t=input.value||window.getSelection()?.toString();if(t){chat.send(t,{task:"翻译成中文，中文内容译成英文"});input.value=""}else notice("先选中文字或输入待翻译文本")};
   get("calculator").onclick=()=>{if(input.value)chat.send(input.value,{task:"计算并说明步骤"});else notice("请先输入算式")};
-  get("capture").onclick=async()=>{root.querySelector("aside").hidden=true;await new Promise(r=>setTimeout(r,100));try{const r=await chrome.runtime.sendMessage({study:"capture"});root.querySelector("aside").hidden=false;if(r.error)return notice(r.error);await chat.capture(r.data,input.value)}catch{notice("截图失败")}finally{root.querySelector("aside").hidden=false}};
-  for(const id of ["course","video","quiz"])get(id).onclick=async()=>{if(id==="quiz")return solveAll();await chrome.runtime.sendMessage({study:"course",running:true,exam:id==="course",rate:Number(get("rate").value),jump:get("jump").checked});notice("视频助手已启动，使用页面实际播放进度")};
-  get("stop").onclick=()=>{epoch++;chrome.runtime.sendMessage({study:"course",running:false});notice("已停止，正在返回的答案不会填入")};
-  let epoch=0;
-  async function solveAll(){
-    const run=++epoch;const questions=magpieQuestionContext.collect();if(!questions.size)return notice("当前页面没有识别到题目");
-    for(const q of questions.values()){
-      if(epoch!==run)return;notice("正在解答第"+q.number+"题");
-      const r=await chrome.runtime.sendMessage({study:"solve",data:{questionText:q.stem,questionType:q.type,options:q.options,index:q.number-1}});
-      if(epoch!==run)return;if(r.errNo!==0){append("第"+q.number+"题 "+(r.errorMessage||"请求失败"));continue}
-      const a=r.result;append("第"+q.number+"题 "+a.answer);
-      if(!studyFill(q,a))append("未找到匹配的选项或唯一编辑器，请手动填入");
-    }notice("本页答题结束，请核对答案后提交");
-  }
+  get("capture").onclick=async()=>{root.querySelector("aside").hidden=true;await new Promise(r=>setTimeout(r,100));try{const r=await chrome.runtime.sendMessage({study:"capture"});if(r.error)return notice(r.error);const selected=await studySelectScreenshot(root,r.data);root.querySelector("aside").hidden=false;if(selected)await chat.capture(selected,input.value)}catch{notice("截图失败")}finally{root.querySelector("aside").hidden=false}};
+  const preferenceIds=["rate","jump","fill","submitQuiz","submitWork","review"];
+  const preferences=()=>Object.fromEntries(preferenceIds.map(id=>[id,get(id).type==="checkbox"?get(id).checked:Number(get(id).value)]));
+  chrome.storage.local.get("study-preferences").then(data=>{const values=data["study-preferences"];if(values)for(const id of preferenceIds)if(values[id]!==undefined){if(get(id).type==="checkbox")get(id).checked=!!values[id];else get(id).value=values[id]}});
+  for(const id of preferenceIds)get(id).onchange=()=>chrome.storage.local.set({"study-preferences":preferences()});
+  for(const id of ["course","video","quiz"])get(id).onclick=async()=>{
+    const result=await chrome.runtime.sendMessage({study:"course",running:true,mode:id,...preferences()});
+    notice(result.error||"已启动，正在识别各框架中的视频和题目");
+  };
+  get("retry").onclick=()=>chrome.runtime.sendMessage({study:"retry"});
+  get("stop").onclick=()=>{chrome.runtime.sendMessage({study:"course",running:false});notice("已停止，正在返回的答案不会填入")};
   chrome.runtime.onMessage.addListener(m=>{if(m.study==="toggle"){const panel=root.querySelector("aside");panel.hidden=!panel.hidden;if(!panel.hidden)input.focus()}});
+  const refresh=async()=>{
+    try{
+      const state=await chrome.runtime.sendMessage({study:"course-state"});
+      get("course-status").textContent=state.running?(state.decision?.message||"正在连接课程框架"):"助手已停止";
+      get("course-log").textContent=(state.log||[]).slice(-30).map(item=>new Date(item.time).toLocaleTimeString()+" "+item.message).join("\n");
+    }catch{get("course-status").textContent="扩展连接已断开，请刷新页面"}
+  };
+  let timer=setInterval(refresh,1200);
+  window.addEventListener("pagehide",()=>{clearInterval(timer);timer=null});
+  window.addEventListener("pageshow",event=>{if(event.persisted&&!timer){timer=setInterval(refresh,1200);refresh()}});
 })();

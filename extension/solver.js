@@ -12,7 +12,7 @@
     "匹配题 kind 为 matching，answer 为匹配结果数组，例如 [\"1A\",\"2B\"]。",
     "其他题 kind 为 text，answer 为可直接填写的纯文本。",
     "输出格式以请求中的 type 为准。简答题即使题干是判断句，也要返回字符串答案。填空题始终返回按空位顺序排列的数组。",
-    "analysis 写简短的解题依据。答案和解析使用纯文本，避免 HTML 或 Markdown 装饰。",
+    "analysis 用一到两句说明关键知识点或计算依据，建议 30 到 100 字，不展开冗长推导。答案和解析使用纯文本，避免 HTML 或 Markdown 装饰。",
   ].join("\n");
 
   function plainText(value, maxLength = 5000) {
@@ -22,8 +22,8 @@
 
   function safeAnswer(value) {
     const answer = plainText(value);
-    // Some of the original autofill handlers write answers into HTML editors.
-    return answer.replace(/<(?=[A-Za-z!/?])/g, "&lt;");
+    // Adapters insert text nodes, preserving source code as literal text.
+    return answer;
   }
 
   function getOptions(values) {
@@ -104,22 +104,81 @@
 
   class ChatServiceError extends Error {}
 
-  async function requestChat(config, messages) {
+  async function readChatReply(response) {
+    if (!response.headers?.get("content-type")?.includes("text/event-stream")) {
+      const reply = await response.json();
+      return reply.choices?.[0]?.message?.content;
+    }
+    const reader = response.body.getReader(),decoder = new TextDecoder();
+    let buffer="",content="",finished=false;
+    function line(value) {
+      if (!value.startsWith("data:")) return;
+      const raw=value.slice(5).trim();
+      if (raw==="[DONE]") { finished=true; return; }
+      if (!raw) return;
+      const event=JSON.parse(raw);
+      if (event.error) throw new ChatServiceError("流式 API 返回错误");
+      const choice=event.choices?.[0];
+      // Only public answer content is consumed. Provider-specific reasoning fields
+      // are deliberately excluded from both the answer and the UI.
+      if (typeof choice?.delta?.content==="string") content+=choice.delta.content;
+      if (typeof choice?.message?.content==="string") content+=choice.message.content;
+      if (choice?.finish_reason) finished=true;
+      if (content.length>2_000_000) throw new ChatServiceError("模型响应过长");
+    }
+    try {
+      while (!finished) {
+        const chunk=await reader.read();
+        buffer+=decoder.decode(chunk.value||new Uint8Array(),{stream:!chunk.done});
+        const lines=buffer.split(/\r?\n/);buffer=lines.pop();
+        for (const value of lines) line(value);
+        if (chunk.done) { if(buffer)line(buffer);break; }
+      }
+    } finally { await reader.cancel().catch(()=>{}); }
+    if (!finished) {
+      const error=new ChatServiceError("API 流式响应中断，请重试");
+      error.retryable=true;throw error;
+    }
+    return content;
+  }
+
+  async function requestChat(config, messages, signal) {
     const headers = { "Content-Type": "application/json" };
     if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
-    const response = await fetch(config.baseUrl + settings.route, {
-      method: "POST",
-      headers,
-      redirect: "error",
-      credentials: "omit",
-      signal: AbortSignal.timeout(28_000),
-      body: JSON.stringify({ model: config.model, messages, max_tokens: 4096, stream: false }),
-    });
-    if (!response.ok) throw new ChatServiceError(`答题 API 返回 HTTP ${response.status}`);
-    const reply = await response.json();
-    const message = reply.choices?.[0]?.message?.content;
-    if (typeof message !== "string" || !message.trim()) throw new ChatServiceError("模型未返回答案");
-    return message.trim();
+    const timeout = (config.timeoutSeconds || 90) * 1000;
+    const attempts = (config.retries ?? 1) + 1;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      signal?.throwIfAborted();
+      const keepAlive=typeof chrome?.runtime?.getPlatformInfo==="function"
+        ? setInterval(()=>chrome.runtime.getPlatformInfo().catch(()=>{}),20000) : null;
+      try {
+        const response = await fetch(config.baseUrl + settings.route, {
+          method: "POST", headers, redirect: "error", credentials: "omit",
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+          body: JSON.stringify({ model: config.model, messages, max_tokens: 4096, stream: config.stream !== false }),
+        });
+        if (!response.ok) {
+          const error = new ChatServiceError(`答题 API 返回 HTTP ${response.status}`);
+          error.retryable = [408,429,500,502,503,504].includes(response.status);
+          throw error;
+        }
+        const message = await readChatReply(response);
+        if (typeof message !== "string" || !message.trim()) throw new ChatServiceError("模型未返回答案");
+        return message.trim();
+      } catch (error) {
+        if (signal?.aborted) throw signal.reason;
+        const retryable = error.retryable || error.name === "TimeoutError" || error instanceof TypeError;
+        if (!retryable || attempt + 1 === attempts) {
+          if (error.name === "TimeoutError") throw new ChatServiceError(`API 每次等待 ${timeout/1000} 秒，尝试 ${attempt+1} 次后仍超时。可稍后重答本题，或调整超时设置。`);
+          throw error;
+        }
+        await new Promise((resolve, reject) => {
+          const abort = () => { clearTimeout(timer); reject(signal.reason); };
+          const timer = setTimeout(() => { signal?.removeEventListener("abort",abort); resolve(); },1000*(attempt+1));
+          signal?.addEventListener("abort",abort,{once:true});
+        });
+      } finally { if(keepAlive!==null)clearInterval(keepAlive); }
+    }
   }
 
   function describeChatError(error) {
@@ -130,7 +189,7 @@
 
   globalThis.magpieChatService = { requestChat, describeChatError, getQuestionImage };
 
-  globalThis.solveExerciseWithMagpie = async (payload, usageKind = "exercise") => {
+  globalThis.solveExerciseWithMagpie = async (payload, usageKind = "exercise", signal) => {
     const result = {
       index: payload?.index ?? 0,
       questionType: payload?.questionType,
@@ -175,12 +234,12 @@
       console.warn("[解题助手 API] 无法记录本次请求用量");
     });
     try {
-      const message = await requestChat(config, [{ role: "system", content: systemPrompt }, { role: "user", content }]);
+      const message = await requestChat(config, [{ role: "system", content: systemPrompt }, { role: "user", content }], signal);
       const json = message.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
       const reply = JSON.parse(json);
       const answer = formatAnswer(reply, question, options);
       if (!answer) return fail("模型答案缺失或和当前题型不匹配");
-      return { errNo: 0, result: { ...result, ...answer, analysis: safeAnswer(reply.analysis) } };
+      return { errNo: 0, result: { ...result, ...answer, analysis: safeAnswer(reply.analysis).slice(0, 400) } };
     } catch (error) {
       if (error instanceof SyntaxError) return fail("模型未返回可读取的 JSON 答案");
       return fail(describeChatError(error));

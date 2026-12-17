@@ -81,6 +81,27 @@
     editorFor(doc)?.fireEvent?.("contentchange");
   }
 
+  window.addEventListener("message", event => {
+    const data=event.data;
+    if(event.source!==window||event.origin!==location.origin||data?.channel!=="studymate-editor-write"||
+       !/^[a-f0-9-]{36}$/.test(data.token)||typeof data.text!=="string"||data.text.length>50000)return;
+    const target=document.querySelector('[data-study-editor="'+data.token+'"]');
+    let field=target;
+    try{if(target?.tagName==="IFRAME")field=target.contentDocument?.body}catch{}
+    const editor=field&&editorFor(field.ownerDocument);
+    const reply=(handled,ok)=>window.postMessage({channel:"studymate-editor-result",token:data.token,handled,ok},location.origin);
+    if(!editor||!field?.isContentEditable){reply(false,false);return}
+    try{
+      const escaped=data.text.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/\r?\n/g,"<br>");
+      if(typeof editor.setContent!=="function"){reply(false,false);return}
+      editor.setContent(escaped,false);
+      editor.sync?.();
+      editor.fireEvent?.("contentchange");
+      field.dispatchEvent(new field.ownerDocument.defaultView.Event("input",{bubbles:true}));
+      reply(true,(field.innerText??field.textContent).trim()===data.text.trim());
+    }catch{reply(true,false)}
+  });
+
   function attach(doc) {
     if (attached.has(doc)) return;
     attached.add(doc);

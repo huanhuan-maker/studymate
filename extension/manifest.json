@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "知伴 StudyMate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "自带 API 的学习助手，支持页面问答、截图、文档与视频复习。",
   "action": {
     "default_title": "打开知伴"
@@ -17,7 +17,8 @@
   },
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "webNavigation"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -45,14 +46,19 @@
         "<all_urls>"
       ],
       "js": [
+        "editor.js",
         "context-chat/questions.js",
         "context-chat/paste.js",
         "context-chat/sidebar.js",
         "fill.js",
+        "adapters.js",
+        "runner.js",
+        "capture.js",
         "ui.js"
       ],
       "run_at": "document_idle",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true
     },
     {
       "matches": [
@@ -60,11 +66,11 @@
         "https://*.xuexitong.com/*"
       ],
       "js": [
-        "study-tools/video-review.js",
-        "runner.js"
+        "study-tools/video-review.js"
       ],
       "all_frames": true,
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "minimum_chrome_version": "116"
 }

@@ -52,10 +52,12 @@
       const stem = text(heading).replace(numberPrefix, "");
       if (!number || !stem) continue;
       if (questions.has(number)) duplicates.add(number);
-      const options = Array.from(row.querySelectorAll(".answerBg, .mark_letter > li"), text).filter(Boolean);
+      const optionNodes = Array.from(row.querySelectorAll(".answerBg, .mark_letter > li"));
+      const options = optionNodes.map(text).filter(Boolean);
+      const selection = optionNodes.map(node => globalThis.StudyAdapter?.selected(node) ? "1" : "0").join("");
       const type = text(heading?.querySelector(".colorShallow")) || /^\s*[(（]([^）)]+题)[）)]/.exec(stem)?.[1] || "";
       const editor = options.length ? null : findEditor(row);
-      questions.set(number, { number, row, stem, options, type, editor, answer: answerValue(editor), hasImages: !!heading?.querySelector("img") });
+      questions.set(number, { number, row, stem, options, selection, type, editor, answer: answerValue(editor), hasImages: !!heading?.querySelector("img") });
     }
     for (const number of duplicates) questions.delete(number);
     return questions;
@@ -143,10 +145,17 @@
     return true;
   }
 
-  function applyDraft(original, draft) {
+  async function applyDraft(original, draft) {
     const current = collect().get(original.number);
     if (!current || current.row !== original.row || current.stem !== original.stem ||
-        current.editor !== original.editor || current.answer !== original.answer) return false;
+        current.editor !== original.editor || current.answer !== original.answer ||
+        current.selection !== original.selection || current.options.join("\n") !== original.options.join("\n")) return false;
+    if (current.options.length && globalThis.StudyAdapter) {
+      if (!/^(?:[A-Z](?:[\s,，、+]*[A-Z])*|正确|错误|对|错|true|false)$/i.test(draft.trim())) return false;
+      const question=StudyAdapter.questions().find(q=>q.row===current.row);
+      return !!question && (await StudyAdapter.fill(question,{option:draft.trim().toUpperCase(),answer:draft.trim()})).ok;
+    }
+    if(globalThis.StudyEditor){const result=await StudyEditor.write(current.editor,draft);if(result.handled)return result.ok}
     return insertText(current.editor, draft, true);
   }
 

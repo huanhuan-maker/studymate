@@ -59,7 +59,7 @@
         const item = drafts.get(button.dataset.magpieFill);
         resetOnNavigation();
         if (!item || !drafts.has(button.dataset.magpieFill)) return;
-        if (page.applyDraft(item.question, item.answer)) {
+        if (await page.applyDraft(item.question, item.answer)) {
           button.disabled = true;
           button.textContent = `已填入第 ${item.number} 题`;
         } else notice("题目或已有答案发生变化，请重新生成草稿后填入。");
@@ -164,7 +164,7 @@
         const title = `第 ${number} 题`;
         drafts.set(id, { number, answer, question });
         blocks.push(`<section style="margin-top:10px;padding:9px 10px;border:1px solid #dce4f1;border-radius:8px"><strong>${title}</strong><div style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(answer)}</div><button type="button" data-magpie-draft="${id}" style="margin-top:7px;padding:3px 8px;border:1px solid #bccae6;border-radius:5px;color:#1d45a8;background:#fff;cursor:pointer">复制${title}</button></section>`);
-        if (question.editor) blocks.push(`<button type="button" data-magpie-fill="${id}" style="padding:4px 8px;margin:4px 0 8px">填入${title}</button>`);
+        if (question.editor || question.options?.length) blocks.push(`<button type="button" data-magpie-fill="${id}" style="padding:4px 8px;margin:4px 0 8px">填入${title}</button>`);
         summary.push(`${title}：${answer}`);
       }
       if (!blocks.length) return reply("模型没有返回可用的答案草稿。"), "";

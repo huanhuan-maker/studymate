@@ -5,6 +5,9 @@
     baseUrl: "http://127.0.0.1:3425/v1",
     apiKey: "magpie",
     model: "group/group",
+    timeoutSeconds: 90,
+    retries: 1,
+    stream: true,
   });
   const route = "/chat/completions";
   const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -35,7 +38,10 @@
     }
 
     const baseUrl = url.origin + url.pathname.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
-    return { baseUrl, apiKey, model };
+    const timeoutSeconds = Number(config.timeoutSeconds ?? 90);
+    const retries = Number(config.retries ?? 1);
+    if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 15 || timeoutSeconds > 300 || !Number.isInteger(retries) || retries < 0 || retries > 2) throw new Error("超时应为 15 到 300 秒，重试次数应为 0 到 2 次。");
+    return { baseUrl, apiKey, model, timeoutSeconds, retries, stream: config.stream !== false };
   }
 
   function openDatabase() {

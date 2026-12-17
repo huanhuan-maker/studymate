@@ -18,10 +18,7 @@
          answered.add(q.row);
          if(response.errNo!==0){magpieQuestionContext.showSolveFailure(q.number-1,response.errorMessage||"请求失败");continue}
          const a=response.result;
-         if(q.options.length){
-           const letters=String(a.option||"").match(/[A-Z]/g)||[];
-           for(const letter of letters)q.row.querySelectorAll(".answerBg,.mark_letter > li")[letter.charCodeAt(0)-65]?.click();
-         }else magpieQuestionContext.applyDraft(q,a.answer);
+         if(!studyFill(q,a))magpieQuestionContext.showSolveFailure(q.number-1,"选项或编辑器未匹配，请手动处理");
        }
      }
      if(next){video=next;video.playbackRate=mode.rate||1;if(video.paused&&!video.ended)await video.play().catch(()=>{});

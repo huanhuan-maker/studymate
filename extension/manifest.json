@@ -48,6 +48,7 @@
         "context-chat/questions.js",
         "context-chat/paste.js",
         "context-chat/sidebar.js",
+        "fill.js",
         "ui.js"
       ],
       "run_at": "document_idle",

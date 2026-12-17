@@ -39,10 +39,7 @@
       const r=await chrome.runtime.sendMessage({study:"solve",data:{questionText:q.stem,questionType:q.type,options:q.options,index:q.number-1}});
       if(epoch!==run)return;if(r.errNo!==0){append("第"+q.number+"题 "+(r.errorMessage||"请求失败"));continue}
       const a=r.result;append("第"+q.number+"题 "+a.answer);
-      if(q.options.length){
-        const letters=String(a.option||"").match(/[A-Z]/g)||[];
-        for(const letter of letters){const el=q.row.querySelectorAll(".answerBg, .mark_letter > li")[letter.charCodeAt(0)-65];if(el)el.click()}
-      }else if(!magpieQuestionContext.applyDraft(q,a.answer))append("未找到唯一编辑器，请手动填入");
+      if(!studyFill(q,a))append("未找到匹配的选项或唯一编辑器，请手动填入");
     }notice("本页答题结束，请核对答案后提交");
   }
   chrome.runtime.onMessage.addListener(m=>{if(m.study==="toggle"){const panel=root.querySelector("aside");panel.hidden=!panel.hidden;if(!panel.hidden)input.focus()}});

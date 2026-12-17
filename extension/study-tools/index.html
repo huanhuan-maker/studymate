@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>截图搜题</title>
+    <link rel="stylesheet" href="/api-settings/style.css">
+    <script defer src="/api-settings/config.js"></script>
+    <script defer src="./screenshot.js"></script>
+  </head>
+  <body class="magpie-settings-page">
+    <main>
+      <nav class="magpie-form-actions"><a href="/api-settings/index.html">← 返回扩展选项</a><a href="/api-settings/index.html">API 设置</a></nav>
+      <form id="screenshot-form">
+        <header>
+          <h1>截图搜题</h1>
+          <p id="daily-usage" aria-live="polite">正在读取今日用量…</p>
+        </header>
+        <label for="screenshot">题目图片</label>
+        <input id="screenshot" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="screenshot-help">
+        <small id="screenshot-help">可选择图片或直接粘贴截图。每次提交一题。</small>
+        <img id="screenshot-preview" class="magpie-screenshot-preview" alt="待发送的题目截图" hidden>
+        <label for="question">题目补充（可选）</label>
+        <textarea id="question" rows="3" maxlength="16000" placeholder="例如：请说明第三步的计算过程"></textarea>
+        <small>点击解题会把所选图片和补充文字发送到你配置的 API。图片需要使用支持图像输入的模型。</small>
+        <div class="magpie-form-actions">
+          <button id="solve-screenshot" class="magpie-primary" type="submit" disabled>解题</button>
+          <button id="clear-screenshot" type="button" disabled>移除图片</button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <section id="answer-result" aria-label="解题结果" hidden>
+          <h2>答案</h2>
+          <p id="answer" class="magpie-answer-text"></p>
+          <h2 id="analysis-label">解析</h2>
+          <p id="analysis" class="magpie-answer-text"></p>
+        </section>
+      </form>
+    </main>
+  </body>
+</html>

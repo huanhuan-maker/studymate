@@ -1,0 +1,80 @@
+#magpie-api-settings-link {
+  position: fixed;
+  z-index: 10000;
+  right: 24px;
+  bottom: 24px;
+  padding: 10px 16px;
+  border: 1px solid #2453d9;
+  border-radius: 8px;
+  background: #fff;
+  color: #193ca1;
+  font: 600 14px/1.4 system-ui, sans-serif;
+  text-decoration: none;
+  box-shadow: 0 3px 10px #1834761a;
+}
+
+#magpie-api-settings-link:hover { background: #edf2ff; }
+
+.magpie-settings-page {
+  margin: 0;
+  background: #f4f6fa;
+  color: #182338;
+  font: 15px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+}
+
+.magpie-settings-page main {
+  width: min(100% - 32px, 580px);
+  margin: 36px auto;
+}
+
+.magpie-settings-page nav { margin-bottom: 16px; }
+.magpie-settings-page a { color: #214eba; }
+
+.magpie-settings-page form {
+  padding: clamp(20px, 5vw, 32px);
+  border: 1px solid #dce3ef;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.magpie-settings-page h1 { margin: 0; font-size: 24px; }
+.magpie-settings-page header p { margin: 8px 0 22px; color: #4c5b73; }
+.magpie-settings-page label { display: block; margin: 18px 0 6px; font-weight: 650; }
+.magpie-settings-page small { display: block; margin-top: 6px; color: #4c5b73; }
+
+.magpie-settings-page input, .magpie-settings-page textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #acb8ce;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: 14px/1.5 Consolas, monospace;
+}
+
+.magpie-secret-field, .magpie-form-actions { display: flex; gap: 8px; }
+.magpie-form-actions { margin-top: 24px; flex-wrap: wrap; }
+
+.magpie-settings-page button {
+  padding: 8px 13px;
+  border: 1px solid #acb8ce;
+  border-radius: 6px;
+  background: #f8faff;
+  color: #193ca1;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.magpie-settings-page button:disabled { cursor: default; opacity: .65; }
+.magpie-settings-page button:hover:not(:disabled) { border-color: #2453d9; }
+.magpie-settings-page #save-settings, .magpie-settings-page .magpie-primary { background: #214ebe; border-color: #214ebe; color: #fff; }
+.magpie-settings-page :focus-visible { outline: 2px solid #2453d9; outline-offset: 2px; }
+.magpie-settings-page #status { min-height: 22px; margin: 12px 0 0; color: #176047; }
+.magpie-settings-page #status.is-error { color: #a62336; }
+.magpie-settings-page nav { gap: 16px; }
+.magpie-screenshot-preview:not([hidden]) { display: block; max-width: 100%; max-height: 320px; margin-top: 12px; }
+.magpie-answer-text { white-space: pre-wrap; overflow-wrap: anywhere; }

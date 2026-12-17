@@ -1,0 +1,69 @@
+{
+  "manifest_version": 3,
+  "name": "知伴 StudyMate",
+  "version": "0.1.0",
+  "description": "自带 API 的学习助手，支持页面问答、截图、文档与视频复习。",
+  "action": {
+    "default_title": "打开知伴"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "options_ui": {
+    "page": "api-settings/index.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.chaoxing.com/*",
+        "https://*.xuexitong.com/*"
+      ],
+      "js": [
+        "context-chat/native-paste.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "context-chat/questions.js",
+        "context-chat/paste.js",
+        "context-chat/sidebar.js",
+        "ui.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://*.chaoxing.com/*",
+        "https://*.xuexitong.com/*"
+      ],
+      "js": [
+        "study-tools/video-review.js",
+        "runner.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>本地文档总结</title>
+<link rel="stylesheet" href="../api-settings/style.css">
+<body class="magpie-settings-page"><main>
+<nav><a href="../api-settings/index.html">← API 设置</a></nav>
+<form><h1>文档总结</h1>
+<p>浏览器在本机提取文字。点击发送后，预览框里的内容将交给你配置的 API。网关可能将请求转发给外部模型。</p>
+<input type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv">
+<small>支持文字版 PDF、DOCX、PPTX、XLSX、TXT、MD、CSV，最大 20 MB。旧版 Office 文件请先另存为新版格式。</small>
+<label for="preview">文字预览</label><textarea id="preview" rows="10" maxlength="50000" required></textarea>
+<label for="task">你的要求</label><input id="task" maxlength="1000" required value="请总结文档要点，列出值得复习的知识点。">
+<p id="status" role="status"></p><button class="magpie-primary">发送给已配置的 API</button>
+<div class="magpie-answer-text" aria-live="polite"></div></form>
+</main><script type="module" src="document.js"></script></body></html>

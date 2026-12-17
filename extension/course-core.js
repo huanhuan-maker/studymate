@@ -1,7 +1,7 @@
 /* Deterministic course state, shared by the worker and regression tests. */
 ((root)=>{
  const supported=url=>{try{return /(^|\.)(chaoxing\.com|xuexitong\.com|zhihuishu\.com|yuketang\.cn|icve\.com\.cn|icourse163\.org|sflep\.com|ouchn\.cn|ulearning\.cn|uooc\.net|zjooc\.cn|cqooc\.com)$/.test(new URL(url).hostname)}catch{return false}};
- const canonical=url=>{try{const u=new URL(url);u.hash="";return u.href}catch{return ""}};
+ const canonical=url=>{try{const u=new URL(url);u.hash="";u.search="";return u.href}catch{return ""}};
  function create(config,now,epoch){
   const rate=Number(config.rate);
   return {running:true,epoch,tabId:config.tabId,started:now,updated:now,exam:config.mode!=="video",video:config.mode!=="quiz",

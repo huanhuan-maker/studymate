@@ -47,3 +47,10 @@ test("navigation grants have a cooldown",()=>{
  const s=ready();core.decision(s,100);s.frames[0].at=s.frames[1].at=3200;s.navigation={at:3200};
  assert.match(core.decision(s,3200).message,/切换/);
 });
+test("signed query parameters do not prevent matching a loaded task frame",()=>{
+ assert.equal(core.canonical("https://media.chaoxing.com/video/lesson?token=old"),core.canonical("https://media.chaoxing.com/video/lesson?token=new"));
+});
+test("equal URL paths do not let one video satisfy two expected documents",()=>{
+ const s=ready();s.expected=[{frameId:1,documentId:"video"},{frameId:2,documentId:"second-video"}];
+ assert.match(core.decision(s,200).message,/框架/);
+});

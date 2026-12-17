@@ -62,10 +62,14 @@
   });
 
   restoreButton.disabled = true;
+  [baseUrl, apiKey, model, timeoutSeconds, retries].forEach(input => { input.readOnly = true; });
+  stream.disabled = true;
   settings.read().then(fill).catch(() => {
     showStatus("未能读取已保存的设置。可重新填写并保存。", true);
   }).finally(() => {
     saveButton.disabled = false;
     restoreButton.disabled = false;
+    [baseUrl, apiKey, model, timeoutSeconds, retries].forEach(input => { input.readOnly = false; });
+    stream.disabled = false;
   });
 })();

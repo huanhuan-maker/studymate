@@ -10,17 +10,9 @@ async function run(){
   viewport:{width:1280,height:900}});
  try{
   const worker=context.serviceWorkers().find(w=>w.url().endsWith("/background.js"))||await context.waitForEvent("serviceworker");
-  // A short recording exercises an actual HTMLVideoElement decoder and ended event.
-  const maker=await context.newPage();
-  const bytes=await maker.evaluate(async()=>{
-   const canvas=document.createElement("canvas");canvas.width=80;canvas.height=60;
-   const stream=canvas.captureStream(8),recorder=new MediaRecorder(stream,{mimeType:"video/webm"});
-   const chunks=[];recorder.ondataavailable=e=>chunks.push(e.data);
-   const done=new Promise(resolve=>recorder.onstop=async()=>resolve(Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()))));
-   recorder.start();let x=0;const timer=setInterval(()=>{const c=canvas.getContext("2d");c.fillStyle=x++%2?"green":"blue";c.fillRect(0,0,80,60)},80);
-   await new Promise(r=>setTimeout(r,850));recorder.stop();clearInterval(timer);stream.getTracks().forEach(t=>t.stop());return done;
-  });
-  await maker.close();const clip=Buffer.from(bytes);
+  // Fixed original VP9 media avoids platform-dependent MediaRecorder output.
+  // Tests still exercise a real decoder and actual play/pause/ended events.
+  const clip=fs.readFileSync(path.join(__dirname,"fixtures/clip.webm"));
   await worker.evaluate(()=>{
    globalThis.requests=0;globalThis.delay=0;globalThis.failuresLeft=0;
    const original=fetch;
@@ -40,6 +32,10 @@ async function run(){
   });
   await context.route("https://**.chaoxing.com/**",async route=>{
    const url=new URL(route.request().url()),chapter=url.searchParams.get("chapter")||"1";
+   if(url.pathname==="/video/lesson"&&!url.searchParams.has("session")){
+    url.searchParams.set("session","rotated");
+    return route.fulfill({contentType:"text/html",body:"<script>location.replace("+JSON.stringify(url.href)+")</script>"});
+   }
    if(url.pathname.endsWith("clip.webm"))return route.fulfill({contentType:"video/webm",body:clip});
    const quiz=`<section class="ans-videoquiz"><h3 class="ans-videoquiz-title">1. (判断题) 此定义是否成立</h3><ul class="ans-videoquiz-opt"><li onclick="this.querySelector('input').checked=true"><input type="radio" name="q">A. 错</li><li onclick="this.querySelector('input').checked=true"><input type="radio" name="q">B. 对</li></ul><button class="ans-videoquiz-submit" onclick="if(this.parentNode.querySelectorAll('input')[1].checked){document.body.dataset.quizDone='yes';this.parentNode.remove()}">确定</button></section>`;
    let html="";
@@ -114,8 +110,11 @@ async function run(){
   });
   await check("settings save custom timeout and retry without losing model",async()=>{
    const settings=await context.newPage();await settings.goto(worker.url().replace("background.js","api-settings/index.html"));
+   await settings.waitForFunction(()=>!document.querySelector("#save-settings").disabled);
    await settings.locator("#timeout-seconds").fill("150");await settings.locator("#retries").fill("2");await settings.locator("#save-settings").click();
-   await settings.reload();assert.equal(await settings.locator("#timeout-seconds").inputValue(),"150");assert.equal(await settings.locator("#model").inputValue(),"group/group");await settings.close();
+   await settings.waitForFunction(()=>document.querySelector("#status").textContent.includes("已保存"));
+   await settings.reload();await settings.waitForFunction(()=>!document.querySelector("#save-settings").disabled);
+   assert.equal(await settings.locator("#timeout-seconds").inputValue(),"150");assert.equal(await settings.locator("#model").inputValue(),"group/group");await settings.close();
   });
   await check("stopping one tab does not stop another tab",async()=>{
    await page.goto(origin+"/course?chapter=2");await open(page);await page.locator("#studymate #video").click();

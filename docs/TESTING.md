@@ -6,6 +6,8 @@
 
 运行环境为 Windows、Node.js 22、Playwright Core 1.66.0、独立 Chromium 用户目录。
 
+GitHub Actions 的 Ubuntu 云端环境也已通过同一套测试。对应提交为 1ec8200da57ef211b5a75a22e141f77776e643e7，[运行记录](https://github.com/huanhuan-maker/studymate/actions/runs/50071450563)。测试报告、页面截图和发布包作为工作流产物保存。
+
 22 项单元测试通过，覆盖跨框架完成判定、签名参数变化、章节等待与冷却、文档替换、过期报告、判断与多选匹配、超时重试、401 不重试、取消请求、UTF-8 流式响应、断流重试及简短解析保留。
 
 14 项浏览器测试通过。

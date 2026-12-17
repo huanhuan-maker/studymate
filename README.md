@@ -8,6 +8,8 @@
 
 [下载预览版](https://github.com/huanhuan-maker/studymate/releases) · [完整使用教程](docs/USAGE.md) · [排错指南](docs/TROUBLESHOOTING.md) · [测试与兼容情况](docs/TESTING.md) · [隐私说明](PRIVACY.md)
 
+[原本地版功能迁移对照](docs/FEATURE_PARITY.md) 逐项列出已迁移内容和待补齐内容。
+
 ## 能做什么
 
 | 功能 | 操作入口 | 当前实现 |

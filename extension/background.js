@@ -23,7 +23,7 @@ async function control(m,s){
  const state=await read(id);if(!state)return {running:false,tabId:id,log:[],frames:{}};
  if(m.study==="update-config"&&s.frameId===0&&state.running){
   const prefs=StudyCourse.create(m,now,state.epoch);
-  for(const k of ["jump","submitQuiz","submitWork","rate","mute","review","fill","follow"])state[k]=prefs[k];
+  for(const k of ["jump","submitQuiz","submitWork","rate","mute","review","fill","follow","unansweredOnly"])state[k]=prefs[k];
   if(state.quick){state.jump=false;state.submitWork=false;}
   StudyCourse.log(state,"更新策略 · 作业自动提交"+(state.submitWork?"已开启":"已关闭"),now);
   await write(id,state);chrome.tabs.sendMessage(id,{study:"wake",running:true}).catch(()=>{});

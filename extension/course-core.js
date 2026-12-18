@@ -5,7 +5,7 @@
  function create(config,now,epoch){
   const rate=Number(config.rate);
   return {running:true,epoch,tabId:config.tabId,started:now,updated:now,exam:config.mode!=="video",video:config.mode!=="quiz",
-   follow:config.follow!==false,quick:config.quick===true,mute:config.mute!==false,rate:[1,1.25,1.5,1.75,2].includes(rate)?rate:1,jump:config.jump===true,submitQuiz:config.submitQuiz===true,
+   unansweredOnly:config.unansweredOnly!==false,follow:config.follow!==false,quick:config.quick===true,mute:config.mute!==false,rate:[1,1.25,1.5,1.75,2].includes(rate)?rate:1,jump:config.jump===true,submitQuiz:config.submitQuiz===true,
    submitWork:config.submitWork===true,fill:config.fill!==false,review:config.review===true,frames:{},log:[],navigation:null,settled:0};
  }
  function activeFrames(frames,reports){

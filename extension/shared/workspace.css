@@ -110,3 +110,8 @@ footer{margin:0 14px 12px}
 .tabs #solveNow:hover{opacity:.85}
 :host([data-look=graphite]) .tabs #solveNow{color:#111b18;background:var(--accent);flex:0 1 auto;margin-right:8px}
 @container(max-width:355px){.tabs{gap:4px;padding-inline:8px}.tabs button{font-size:12px}.tabs button svg{display:none}}
+
+/* An existing answer has not been checked by the model in this run. */
+#map .existing{background:var(--bg-subtle);color:var(--text-secondary);box-shadow:inset 0 0 0 1px var(--border-strong)}
+.existing .resultHeading span{color:var(--text-secondary)}
+.existing .resultHeading strong{font-weight:450;color:var(--text-secondary)}

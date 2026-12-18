@@ -58,6 +58,17 @@
   return input?.checked||node.getAttribute("aria-checked")==="true"||node.getAttribute("aria-selected")==="true"||node.matches(".selected,.checked,.check_answer")||
    !!node.querySelector('.check_answer,[aria-checked="true"],.selected,.checked');
  }
+ // Inspect the live answer controls. Answer-sheet colors and stored model results
+ // alone cannot establish that the user has filled a question.
+ function fieldHasAnswer(field){
+  const value=String(field.value??field.innerText??field.textContent??"");
+  return !!value.replace(/[\s\u200B\uFEFF]/g,"")||
+   !!(field.isContentEditable&&field.querySelector("img[src],audio[src],video[src],math"));
+ }
+ function answered(q){
+  if(q.options.length)return q.options.some(selected);
+  return q.fields.length>0&&q.fields.every(fieldHasAnswer);
+ }
  function indexes(q,a){
   const value=String(a.option??a.answer??"").trim();
   if(q.type==="判断题"){
@@ -77,10 +88,12 @@
   }
   return magpieQuestionContext.insertText(field,value,true);
  }
- async function fill(q,a){
+ async function fill(q,a,{preserveExisting=false}={}){
   if(!q.row.isConnected)return {ok:false,message:"题目已离开当前页面"};
   const current=questions().find(v=>v.row===q.row);
   if(!current||current.signature!==q.signature)return {ok:false,message:"题干或选项已变化，未填入旧答案"};
+  q=current;
+  if(preserveExisting&&answered(q))return {ok:true,existing:true};
   if(q.options.length){
    const wanted=indexes(q,a);
    if(!wanted.length||wanted.some(i=>!q.options[i])||(q.type!=="多选题"&&wanted.length!==1))return {ok:false,message:"答案与选项未匹配"};
@@ -97,8 +110,16 @@
   }
   const values=Array.isArray(a.answer)?a.answer:q.type==="填空题"?String(a.option||"").split("#"):[String(a.answer??"")];
   if(q.fields.length!==values.length||!values.length)return {ok:false,message:"空位或编辑器数量不匹配"};
-  for(let i=0;i<values.length;i++)if(!await write(q.fields[i],values[i]))return {ok:false,message:"编辑器写入失败"};
-  return {ok:q.fields.every((f,i)=>normalizeText(f.value??text(f))===normalizeText(values[i])),message:"答案写入后校验未通过"};
+  const written=[];
+  for(let i=0;i<values.length;i++){
+   if(preserveExisting&&fieldHasAnswer(q.fields[i]))continue;
+   if(!await write(q.fields[i],values[i]))return {ok:false,message:"编辑器写入失败"};
+   written.push(i);
+  }
+  if(preserveExisting&&!written.length)return {ok:true,existing:true};
+  const ok=written.every(i=>normalizeText(q.fields[i].value??text(q.fields[i]))===normalizeText(values[i]))&&
+   (!preserveExisting||q.fields.every(fieldHasAnswer));
+  return {ok,preservedCount:values.length-written.length,written:written.map(index=>({index,value:values[index]})),message:"答案写入后校验未通过"};
  }
  function requiredFrames(){
   return [...document.querySelectorAll('iframe')].filter(f=>visible(f)&&
@@ -150,6 +171,6 @@
   const todo=[...unfinished.map(f=>"待查看 · "+f.src.match(/modules\/(\w+)/)?.[1].toUpperCase()),...tabs.map(n=>"待核对 · "+text(n).slice(0,25)),...missingNumbers.map(n=>"未识别 · 第 "+n+" 题")];
   return {todo,hiddenFrames,finishedFrames,missingNumbers,reason:missingNumbers.length?"未识别题号 "+missingNumbers.join("、"):unfinished.length?"本节有未完成的文档或音频任务":tabs.length?"请核对作业或测验标签页":""};
  }
- const api={CHAOXING_SELECTORS,completed,inspectTasks,typeOf,indexes,normalizeText,questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
+ const api={CHAOXING_SELECTORS,completed,inspectTasks,typeOf,answered,fieldHasAnswer,indexes,normalizeText,questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
  globalThis.StudyAdapter=api;
 })();

@@ -183,10 +183,11 @@ async function run(){
    await page.locator("#studymate #stop").click();
   });
   await check("multiple-choice filling removes an extra previously checked option",async()=>{
-   await page.goto(origin+"/multi");await open(page);await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
+   await page.goto(origin+"/multi");await open(page);await setSwitch(page.locator("#unansweredOnly"),false);await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
    await page.waitForFunction(()=>document.querySelectorAll('[data-study-question] input')[2].checked);
    const selected=await page.locator('[data-study-question] input').evaluateAll(nodes=>nodes.map(n=>n.checked));
    assert.deepEqual(selected,[true,false,true]);await page.locator("#studymate #stop").click();
+   await page.locator("#strategy summary").click();await setSwitch(page.locator("#unansweredOnly"),true);
   });
   await check("rich text bridge synchronizes the editor and hidden form field",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?rich=1");await open(page);
@@ -363,6 +364,51 @@ async function run(){
    await page.waitForFunction(()=>document.querySelector("#studymate").shadowRoot.querySelector("#scroll").scrollTop>0);
    await page.locator("#studymate #stop").click();
    await page.locator("#studymate #stop").waitFor({state:"hidden"});
+   await worker.evaluate(()=>{delay=0});
+  });
+  await check("skip existing answers and supplement only empty fields",async()=>{
+   await page.goto(origin+"/question?existing=1");
+   await page.evaluate(()=>{
+    document.body.innerHTML=`
+     <section class="questionLi"><h3>1. (单选题) 原答案</h3><div data-study-option><input type="radio" name="one" checked>A. 一</div><div data-study-option><input type="radio" name="one">B. 二</div></section>
+     <section class="questionLi"><h3>2. (判断题) 原答案</h3><div data-study-option class="check_answer">A. 错</div><div data-study-option>B. 对</div></section>
+     <section class="questionLi" style="margin-top:1200px"><h3>3. (单选题) 未完成</h3><div data-study-option><input type="radio" name="three">A. 一</div><div data-study-option><input type="radio" name="three">B. 二</div></section>
+     <section class="questionLi"><h3>4. (填空题) 两个空</h3><input type="text" value="原答案"><input type="text"></section>
+     <section class="questionLi"><h3>5. (填空题) 已填写</h3><input type="text" value="0"><input type="text" value="原内容"></section>
+     <section class="questionLi"><h3>6. (简答题) 已填写</h3><div contenteditable="true">用户原有长答案</div></section>
+     <section class="questionLi"><h3>7. (简答题) 空白编辑器</h3><div contenteditable="true"><p><br></p></div></section>
+     <section class="questionLi"><h3>8. (多选题) 已填写</h3><div data-study-option><input type="checkbox" checked>A. 一</div><div data-study-option><input type="checkbox" checked>B. 二</div></section>`;
+   });
+   await open(page,false);await worker.evaluate(()=>{requests=0});
+   await page.locator("#studymate #solveNow").click();
+   await page.locator("#course-status").filter({hasText:"等待你核对并提交"}).waitFor();
+   assert.equal(await worker.evaluate(()=>requests),3);
+   assert.ok(await page.locator('input[name=one]').first().isChecked());
+   assert.ok(await page.locator('input[name=three]').last().isChecked());
+   assert.deepEqual(await page.locator('.questionLi').nth(3).locator('input').evaluateAll(nodes=>nodes.map(n=>n.value)),["原答案","第二空"]);
+   assert.equal(await page.locator('.questionLi').nth(5).locator('[contenteditable]').innerText(),"用户原有长答案");
+   assert.equal(await page.locator('#studymate #map .existing').count(),5);
+   assert.equal(await page.locator('#studymate #map .done').count(),3);
+   assert.equal(await page.locator('#studymate #count').innerText(),"8");
+   assert.match(await page.locator('#studymate #cards').innerText(),/已补齐/);
+   await page.locator("#studymate #stop").click();
+   await page.locator("#studymate #stop").waitFor({state:"hidden"});
+   await page.locator("#studymate #solveNow").click();
+   await page.locator("#course-status").filter({hasText:"无需补答"}).waitFor();
+   assert.equal(await worker.evaluate(()=>requests),3);
+   assert.equal(await page.locator('#studymate #map .existing').count(),8);
+   await page.locator("#studymate #stop").click();
+  });
+  await check("manually answered question during request is preserved",async()=>{
+   await page.goto(origin+"/question?manual=1");await open(page,false);
+   await worker.evaluate(()=>{delay=1500;requests=0});
+   await page.locator("#studymate #solveNow").click();
+   await page.locator("#course-status").filter({hasText:"第 1 题 · 第 1/"}).waitFor();
+   await page.locator(".questionLi input").first().check();
+   await page.locator("#studymate #map .existing").waitFor();
+   assert.ok(await page.locator(".questionLi input").first().isChecked());
+   assert.equal(await worker.evaluate(()=>requests),1);
+   await page.locator("#studymate #stop").click();
    await worker.evaluate(()=>{delay=0});
   });
   fs.writeFileSync("test-results/browser.json",JSON.stringify({passed,failures},null,2));

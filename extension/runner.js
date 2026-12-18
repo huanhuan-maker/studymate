@@ -38,12 +38,18 @@
  }
  async function solve(q,epoch){
   if(answerBusy)return;
+  if(session.unansweredOnly!==false&&!q.popup&&adapter.answered(q))return;
   answerBusy=true;epochAtTask=epoch;phase="answering";message="正在解答第 "+q.number+" 题";
   jobs.set(q.signature,{state:"pending"});show(q,message);
   try{
    if(q.images.length>4)throw Error("题图超过四张，请分批截图提问");
    if(q.encrypted)throw Error("检测到特殊字体，请使用截图提问");
    const [picture,...extraImages]=await Promise.all(q.images.slice(0,4).map(imageNode=>image({image:imageNode})));
+   if(session.unansweredOnly!==false&&!q.popup&&adapter.answered(q)){
+    jobs.delete(q.signature);
+    show(q,"第"+q.number+"题 已有答案，保留原内容");
+    return;
+   }
    const task=crypto.randomUUID();
    const observer=new MutationObserver(()=>{if(!q.row.isConnected){observer.disconnect();send({study:"cancel-solve",task}).catch(()=>{})}});
    observer.observe(document.documentElement,{childList:true,subtree:true});
@@ -53,12 +59,34 @@
    if(response.cancelled||!q.row.isConnected||!await alive(epoch)){if(jobs.get(q.signature)?.state==="pending")jobs.delete(q.signature);return}
    if(response.errNo!==0)throw Error(response.errorMessage||"未收到可用答案");
    const answer=response.result;
+   const preserveExisting=session.unansweredOnly!==false&&!q.popup;
+   if(preserveExisting){
+    const current=adapter.questions().find(item=>item.row===q.row&&item.signature===q.signature);
+    if(current&&adapter.answered(current)){
+     jobs.delete(q.signature);
+     show(q,"第"+q.number+"题 已有答案，保留原内容");
+     return;
+    }
+   }
    if(!session.fill){
     show(q,"第"+q.number+"题 "+(Array.isArray(answer.answer)?answer.answer.join("；"):typeof answer.answer==="boolean"?answer.answer?"正确":"错误":answer.answer),false,answer.analysis);
     jobs.set(q.signature,{state:"manual",message:"仅显示答案，请手动填答"});return;
    }
-   const filled=await adapter.fill(q,answer);
+   const filled=await adapter.fill(q,answer,{preserveExisting});
    if(!filled.ok)throw Error(filled.message);
+   if(filled.existing){
+    jobs.delete(q.signature);
+    show(q,"第"+q.number+"题 已有答案，保留原内容");
+    return;
+   }
+   if(filled.preservedCount){
+    const detail="补齐 "+filled.written.length+" 空，保留原有 "+filled.preservedCount+" 空";
+    const additions=filled.written.map(({index,value})=>"第"+(index+1)+"空："+value).join("；");
+    show(q,"第"+q.number+"题 "+detail+"\n"+additions, false, answer.analysis);
+    log("第"+q.number+"题 "+detail);
+    jobs.set(q.signature,{state:"done",message:detail,supplemented:true});
+    return;
+   }
    show(q,"第"+q.number+"题 "+(Array.isArray(answer.answer)?answer.answer.join("；"):typeof answer.answer==="boolean"?answer.answer?"正确":"错误":answer.answer),false,answer.analysis);
    log("第"+q.number+"题已填答"+(answer.analysis?" · "+answer.analysis:""));
    if(q.popup){
@@ -129,14 +157,25 @@
     const task=jobs.get(q.signature);
     if(task?.state==="submitted"&&Date.now()-task.at>10000)jobs.set(q.signature,{state:"error",message:"弹题提交后仍未关闭，请查看页面提示"});
    }
+   // Re-evaluate existing answers every tick. This also covers answers restored
+   // after a refresh, entered manually during the run, and unfinished blanks.
+   const existing=new Set();
+   if(session.exam&&session.unansweredOnly!==false){
+    for(const q of questions){
+     const job=jobs.get(q.signature);
+     if(!q.popup&&job?.state!=="pending"&&job?.state!=="done"&&adapter.answered(q))existing.add(q.signature);
+    }
+   }
+   const resultFor=q=>existing.has(q.signature)?{state:"existing",message:"保留原答案，已跳过"}:jobs.get(q.signature);
+   const needsAnswer=q=>!jobs.has(q.signature)&&!existing.has(q.signature);
    let status="idle",detail=message;
-   const error=questions.map(q=>jobs.get(q.signature)).find(job=>job?.state==="error");
-   const manual=questions.map(q=>jobs.get(q.signature)).find(job=>job?.state==="manual");
+   const error=questions.map(resultFor).find(job=>job?.state==="error");
+   const manual=questions.map(resultFor).find(job=>job?.state==="manual");
    const work=questions.filter(q=>!q.popup);
-   const filledWork=work.length>0&&work.every(q=>jobs.get(q.signature)?.state==="done");
+   const filledWork=work.length>0&&work.every(q=>["done","existing"].includes(resultFor(q)?.state));
    let workMessage="";
    if(!blocker&&!tasks.reason&&session.frames?.[session.frameId]&&filledWork&&session.exam&&!adapter.workSubmitted()){
-    if(!session.submitWork)workMessage="本页答案已填入，等待你核对并提交";
+    if(!session.submitWork)workMessage=existing.size===work.length?"本页已有答案，无需补答，请核对后提交":existing.size?"本页未完成题已处理，等待你核对并提交":"本页答案已填入，等待你核对并提交";
     else if(!workSubmission){
      const button=adapter.submitWork();
      if(button&&await reserve("submit",work,session.epoch)&&button.isConnected){button.click();workSubmission={at:Date.now(),confirmed:false};log("已点击作业提交按钮")}
@@ -156,24 +195,25 @@
    else if(popups.length){status="quiz";detail="正在处理视频弹题"}
    else if(mediaBlocked){status="blocked";detail=mediaBlocked}
    else if(session.video&&players.some(v=>!v.ended)){status="playing";detail="视频播放中"}
-   else if(session.exam&&questions.some(q=>!jobs.has(q.signature))){status="answering";detail="准备答题"}
+   else if(session.exam&&questions.some(needsAnswer)){status="answering";detail="准备答题"}
    else if(media.length||questions.length){status="ready";detail="本框架任务完成"}
    const required=adapter.requiredFrames();
    if(status==="idle"&&required.length)detail="等待课程框架";
    const report=await send({study:"frame-report",epoch:session.epoch,documentId,status,message:detail,
-   verification:!!adapter.blocker(),todo:tasks.todo,hiddenFrames:tasks.hiddenFrames,finishedFrames:tasks.finishedFrames,media:media.length,questions:questions.length,completed:questions.filter(q=>jobs.get(q.signature)?.state==="done").length,
+   verification:!!adapter.blocker(),todo:tasks.todo,hiddenFrames:tasks.hiddenFrames,finishedFrames:tasks.finishedFrames,media:media.length,questions:questions.length,completed:questions.filter(q=>["done","existing"].includes(resultFor(q)?.state)).length,
     reason:tasks.reason,results:questions.map(q=>{
-      const job=jobs.get(q.signature);
+      const job=resultFor(q);
       if(job)job.id=documentId+":"+q.number;
+      if(job?.state==="existing")return {number:q.number,id:job.id,state:job.state,text:job.message,analysis:""};
       const card=q.row.querySelector("[data-study-result]");
-      return {number:q.number,id:documentId+":"+q.number,state:job?.state||"waiting",text:card?.dataset.answer||job?.message||"",analysis:card?.dataset.reason||""};
+      return {number:q.number,id:documentId+":"+q.number,state:job?.state||"waiting",supplemented:job?.supplemented===true,text:card?.dataset.answer||job?.message||"",analysis:card?.dataset.reason||""};
     }),last:window===top&&session.jump&&!adapter.nextChapter()?(document.querySelector("[data-study-last],#prevNextFocusNext.disabled")?"已达最后一节":"未找到下一节，请核对目录"):"",
     required,signature:JSON.stringify([location.href,players.map(v=>v.currentSrc||v.src),questions.map(q=>q.signature),required])});
    if(report.inactive){stop();return}
    if(Object.values(report.frames||{}).some(f=>f.verification))return;
    if(blocker||!report.running||report.epoch!==session.epoch)return;
    if(session.exam&&!answerBusy){
-    const question=questions.find(q=>!jobs.has(q.signature));
+    const question=questions.find(needsAnswer);
     if(question){if(video&&!video.paused)video.pause();solve(question,session.epoch);return}
    }
    if(!report.skipMedia&&!error&&!manual&&!popups.length&&!answerBusy)await play(players);

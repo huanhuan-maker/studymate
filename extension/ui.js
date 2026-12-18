@@ -5,7 +5,7 @@
  const paths={dock:"M3 4H21V20H3Z M15 4V20",close:"M6 6L18 18M18 6L6 18",min:"M5 12H19",chat:"M4 4H20V17H10L4 21Z M8 9H16M8 13H13",play:"M5 3L21 12L5 21Z",send:"M12 20V4M5 11L12 4L19 11",capture:"M3 9V4H8M16 4H21V9M21 15V20H16M8 20H3V15M8 9H16V15H8Z",doc:"M5 3H14L19 8V21H5Z M9 12H15M9 16H15",tune:"M3 7H9M13 7H21M3 17H13M17 17H21M9 5H13V9H9ZM13 15H17V19H13Z",stop:"M6 6H18V18H6Z"};
  const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
  const logo=`<img src="${url("icons/32.png")}" alt="" width="22">`;
- const switches={follow:"跟随当前题目",mute:"静音播放",jump:"播完下一节",fill:"自动填答",submitQuiz:"弹题自动确认",review:"复习已完成视频",submitWork:"作业自动提交"};
+ const switches={unansweredOnly:"仅答未完成题",follow:"跟随当前题目",mute:"静音播放",jump:"播完下一节",fill:"自动填答",submitQuiz:"弹题自动确认",review:"复习已完成视频",submitWork:"作业自动提交"};
  // Only static extension templates enter this markup. All dynamic content uses text nodes.
  root.innerHTML=`<link rel="stylesheet" href="${url("shared/tokens.css")}"><link rel="stylesheet" href="${url("shared/panel.css")}"><link rel="stylesheet" href="${url("shared/workspace.css")}">
  <button id="pill" hidden title="展开知伴">${logo}<span id="brief"></span></button>
@@ -34,7 +34,7 @@
  <dialog><img alt="截图预览"></dialog></aside>`;
  document.documentElement.append(host);
  const panel=root.querySelector("aside"),input=root.querySelector("textarea"),dialog=root.querySelector("dialog"),messages=get("messages");
- const prefs={follow:true,mute:true,fill:true,submitQuiz:true,review:false,jump:false,submitWork:false,rate:1};
+ const prefs={unansweredOnly:true,follow:true,mute:true,fill:true,submitQuiz:true,review:false,jump:false,submitWork:false,rate:1};
  let mode="course",quickView=false,lastFollow="";
  const looks={desk:"D  暖白工作台",ledger:"A  序列",graphite:"B  监控台",paper:"C  书页"};
  const appearance=get("appearance");
@@ -183,7 +183,7 @@
   get("retry").hidden=!failures;get("retry").textContent="重试 "+failures+" 题";
   get("filter").hidden=!failures&&!filter;
   get("map").replaceChildren(...rows.map((r,i)=>{
-   const cell=make("button",r.number);cell.className=r.state;cell.title="第 "+r.number+" 题";
+   const cell=make("button",r.number);cell.className=r.state;cell.title="第 "+r.number+" 题"+(r.state==="existing"?" · 已有答案，已跳过":"");
    cell.onclick=()=>{filter=false;get("filter").textContent="只看失败";cards();const n=get("cards").querySelector('[data-id="'+i+'"]');if(n)n.scrollIntoView({block:"center"});else msg({study:"locate",documentId:r.documentId,number:r.number})};
    return cell
   }));
@@ -191,13 +191,13 @@
    const card=make("section","");card.className="card "+r.state;
    card.dataset.id=rows.indexOf(r);
    const title=make("div","");title.className="resultHeading";
-   const label=({done:"已校验",manual:"待处理",error:"未完成",pending:"解答中",submitted:"等待确认"}[r.state]||"待处理");
+   const label=r.supplemented?"已补齐":({existing:"已作答 · 跳过",done:"已校验",manual:"待处理",error:"未完成",pending:"解答中",submitted:"等待确认"}[r.state]||"待处理");
    title.append(make("b",String(r.number).padStart(2,"0")),make("strong",r.text.replace(/^第\s*\d+\s*题(?:未完成)?\s*/,"")),make("span",label));card.append(title);
    if(r.analysis)card.append(make("small",r.analysis));
    function action(label,fn){const b=make("button",label);b.onclick=fn;card.append(b)}
    action("定位",()=>msg({study:"locate",documentId:r.documentId,number:r.number}));
    if(["error","manual"].includes(r.state))action("重试",()=>command({study:"retry",target:r.id}));
-   action("复制",e=>navigator.clipboard.writeText(r.text).then(()=>e.target.textContent="已复制",()=>e.target.textContent="复制失败"));
+   if(r.state!=="existing")action("复制",e=>navigator.clipboard.writeText(r.text).then(()=>e.target.textContent="已复制",()=>e.target.textContent="复制失败"));
    return card
   }))
  }
@@ -210,16 +210,18 @@
   const frames=Object.values(s.frames||{});
   get("todo").replaceChildren(...frames.flatMap(f=>f.todo||[]).map(t=>make("div",t)));
   rows=frames.flatMap(f=>(f.results||[]).map(r=>({...r,documentId:f.documentId})));
-  const count=rows.filter(r=>r.state==="done").length,total=rows.length,progress=total?count+" / "+total+" 题":"";
+  const checked=rows.filter(r=>r.state==="done").length;
+  const skipped=rows.filter(r=>r.state==="existing").length;
+  const count=checked+skipped,total=rows.length,progress=total?count+" / "+total+" 题":"";
   get("meter").hidden=!total;
-  get("count").textContent=count;get("overall").textContent=" / "+total+" 题已校验";
+  get("count").textContent=count;get("overall").textContent=" / "+total+(skipped||rows.some(r=>r.supplemented)?" 题已作答":" 题已校验");
   get("percentage").textContent=total?Math.round(count*100/total)+"%":"";
-  get("strategy").querySelector("summary").textContent=s.running?"策略   ·   "+prefs.rate+"×   ·   "+(prefs.fill?"自动填答":"手动填答")+(prefs.submitWork?"   ·   自动提交开启":""):"播放与答题策略";
+  get("strategy").querySelector("summary").textContent=s.running?"策略   ·   "+prefs.rate+"×   ·   "+(prefs.fill?"自动填答":"手动填答")+(prefs.unansweredOnly?" · 仅答未完成题":" · 全部重答")+(prefs.submitWork?"   ·   自动提交开启":""):"播放与答题策略";
   const elapsed=t=>Math.max(0,Math.floor((Date.now()-t)/1000));
   const p=s.progress;
   const title=!s.running?s.epoch?"已停止":"准备开始":p?"第 "+p.number+" 题 · "+(p.backoff?p.reason+"，准备重试":"第 "+p.attempt+"/"+p.attempts+" 次请求 · "+elapsed(p.started)+" / "+p.timeout+"s"):s.decision?.message||"正在识别课程任务";
   get("course-status").textContent=title;
-  get("meta").textContent=[s.running?prefs.rate+"×":"",s.running?"已运行 "+[Math.floor(elapsed(s.started)/60),elapsed(s.started)%60].map(n=>String(n).padStart(2,"0")).join(":"):"",!s.running&&!total?"选择本次任务，可在下方调整策略":""].filter(Boolean).join("  ·  ");
+  get("meta").textContent=[skipped?"跳过 "+skipped+" · 本次完成 "+checked:"",s.running?prefs.rate+"×":"",s.running?"已运行 "+[Math.floor(elapsed(s.started)/60),elapsed(s.started)%60].map(n=>String(n).padStart(2,"0")).join(":"):"",!s.running&&!total?(prefs.unansweredOnly?"仅答未完成题 · 已有答案会跳过":"全部重答 · 可在策略中关闭"):""].filter(Boolean).join("  ·  ");
   get("brief").textContent=s.running?progress||"运行中":"知伴";get("mini").textContent=progress+"  "+title;
   get("progress").style.width=(total?100*count/total:0)+"%";
   get("log").textContent=(s.log||[]).slice(-30).map(item=>new Date(item.time).toLocaleTimeString()+" "+item.message).join("\n")||"还没有运行记录";
@@ -230,7 +232,7 @@
   get("solveNow").setAttribute("aria-pressed",quickView||s.running&&quick);
   get("stop").firstChild.textContent=quick?"停止答题 ":"停止托管 ";
   if(s.running&&prefs.follow&&!filter&&!get("workspace").hidden){
-   const active=rows.find(r=>r.state==="pending"&&(!p?.documentId||r.documentId===p.documentId&&r.number===p.number))||rows.filter(r=>r.state!=="waiting").at(-1);
+   const active=rows.find(r=>r.state==="pending"&&(!p?.documentId||r.documentId===p.documentId&&r.number===p.number))||rows.filter(r=>r.state!=="waiting"&&r.state!=="existing").at(-1);
    if(active){
     const key=s.epoch+":"+active.id;
     if(lastFollow!==key){

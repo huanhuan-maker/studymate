@@ -1,8 +1,11 @@
 /* DOM-only adapters. No platform progress endpoints or account APIs. */
 (()=>{
  const CHAOXING_SELECTORS={
-  tasks:".ans-attach-ct",finished:".ans-job-finished",tabs:".prev_ul li,[id^=dct][role=tab]",
-  rows:".questionLi,.ans-videoquiz,[data-study-question],.quiz-question,.question-item",
+  tasks:".ans-attach-ct,.ans-job",finished:".ans-job-finished",tabs:".prev_ul li,[id^=dct][role=tab],li[id^=dct]",
+  success:"[data-study-submitted],.submission-success,.submit-success,.work-submit-success",
+  quiz:".ans-videoquiz,.quiz-question,.ans-videoquiz-content,.vjs-question",
+  options:"[data-study-option],.answerBg,.mark_letter>li,.ans-videoquiz-opt li,.quiz-options>li,label.option,.ans-videoquiz-option,.vjs-question-option",
+  rows:".questionLi,.ans-videoquiz,.ans-videoquiz-content,.vjs-question,[data-study-question],.quiz-question,.question-item",
   confirm:".ans-videoquiz-submit,.quiz-submit,[data-study-quiz-submit],button[type=submit]",
   submit:"[data-study-work-submit],#submitFocus .submitBtn",dialog:"[role=dialog],.layui-layer-dialog,.popDiv"
  };
@@ -36,10 +39,11 @@
    const source=heading===row?row.cloneNode(true):heading;
    if(source!==heading)source.querySelectorAll("[data-study-result],textarea,[contenteditable],.edui-editor").forEach(n=>n.remove());
    const stem=text(source).replace(/\s+/g," ").trim();const images=[...heading.querySelectorAll("img")];if(!stem&&!images.length)continue;
-   const options=[...row.querySelectorAll('[data-study-option],.answerBg,.mark_letter>li,.ans-videoquiz-opt li,.quiz-options>li,label.option')].filter(visible);
+   const options=[...row.querySelectorAll(CHAOXING_SELECTORS.options)].filter(visible);
+   for(const option of options)for(const img of option.querySelectorAll("img"))if(!images.includes(img))images.push(img);
    const fields=options.length?[]:fieldsOf(row);
    const number=Number(stem.match(/^(?:第\s*)?(\d+)[.．、题\s]/)?.[1])||i+1;
-   const popup=row.matches('.ans-videoquiz,.quiz-question')||!!row.closest('[role="dialog"],[data-study-popup],.videoquiz,.ans-videoquiz-wrap');
+   const popup=row.matches(CHAOXING_SELECTORS.quiz)||!!row.closest('[role="dialog"],[data-study-popup],.videoquiz,.ans-videoquiz-wrap');
    const type=typeOf(stem,options,fields,text(heading.querySelector(".colorShallow")));
    const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,images.map(n=>n.src)]);
    result.push({row,number,stem,type,options,fields,popup,signature,editor:fields.length===1?fields[0]:null,
@@ -121,25 +125,30 @@
  function submitWork(){
   if(!/\/work\/|\/exam\//.test(location.pathname))return null;
   const explicit=first(document,CHAOXING_SELECTORS.submit);
-  if(explicit)return explicit;
+  if(explicit&&!/暂存|保存|草稿|取消/.test(text(explicit))&&!explicit.matches(":disabled,[aria-disabled=true],.disabled"))return explicit;
   return [...document.querySelectorAll('button,a,[role="button"]')].find(n=>visible(n)&&/^(提交作业|提交答案|提交试卷|交卷)$/.test(text(n)));
  }
  function confirmWork(){
   const dialog=first(document,CHAOXING_SELECTORS.dialog);
-  return dialog?[...dialog.querySelectorAll('button,a,[role="button"]')].find(n=>visible(n)&&/^(确定|确认提交|确定提交|确认交卷)$/.test(text(n))):null;
+  if(!dialog||!/提交|交卷/.test(text(dialog))||/暂存|保存草稿/.test(text(dialog)))return null;
+  return [...dialog.querySelectorAll('button,a,[role="button"]')].find(n=>visible(n)&&/^(确定|确认提交|确定提交|确认交卷)$/.test(text(n))&&!n.matches(":disabled,.disabled,[aria-disabled=true]"))||null;
  }
- function workSubmitted(){return !!first(document,'[data-study-submitted],.submission-success,.submit-success')}
+ function workSubmitted(){return !!first(document,CHAOXING_SELECTORS.success)}
  function completed(node){
   const container=node.closest(CHAOXING_SELECTORS.tasks);
   return !!(container?.matches(CHAOXING_SELECTORS.finished)||container?.querySelector(CHAOXING_SELECTORS.finished))
  }
  function inspectTasks(questions){
-  const finishedFrames=[...document.querySelectorAll("iframe")].filter(completed).map(f=>f.src);
+  const allFrames=[...document.querySelectorAll("iframe")].filter(f=>/^https?:/.test(f.src));
+  const unique=f=>allFrames.filter(n=>n.src===f.src).length===1;
+  const finishedFrames=allFrames.filter(f=>unique(f)&&completed(f)).map(f=>f.src);
+  const hiddenFrames=allFrames.filter(f=>unique(f)&&(!visible(f)||!f.offsetWidth||!f.offsetHeight)).map(f=>f.src);
 
   const missingNumbers=[...document.querySelectorAll('#topicNumberScroll li[id^=answerSheet]')].map(n=>Number(text(n))).filter(n=>n&&!questions.some(q=>q.number===n));
-  const unfinished=[...document.querySelectorAll("iframe")].filter(f=>visible(f)&&/\/ananas\/modules\/(pdf|ppt|doc|audio|read)\//i.test(f.src)&&!f.closest(CHAOXING_SELECTORS.tasks)?.querySelector(CHAOXING_SELECTORS.finished));
+  const unfinished=[...document.querySelectorAll("iframe")].filter(f=>visible(f)&&/\/ananas\/modules\/(pdf|ppt|doc|audio|read)\//i.test(f.src)&&!completed(f));
   const tabs=[...document.querySelectorAll(CHAOXING_SELECTORS.tabs)].filter(n=>visible(n)&&/作业|测验/.test(text(n))&&!n.matches('.active,.current,.on,[aria-selected=true],.ans-job-finished')&&!n.querySelector(CHAOXING_SELECTORS.finished));
-  return {finishedFrames,missingNumbers,reason:missingNumbers.length?"未识别题号 "+missingNumbers.join("、"):unfinished.length?"本节有未完成的文档或音频任务":tabs.length?"请核对作业或测验标签页":""};
+  const todo=[...unfinished.map(f=>"待查看 · "+f.src.match(/modules\/(\w+)/)?.[1].toUpperCase()),...tabs.map(n=>"待核对 · "+text(n).slice(0,25)),...missingNumbers.map(n=>"未识别 · 第 "+n+" 题")];
+  return {todo,hiddenFrames,finishedFrames,missingNumbers,reason:missingNumbers.length?"未识别题号 "+missingNumbers.join("、"):unfinished.length?"本节有未完成的文档或音频任务":tabs.length?"请核对作业或测验标签页":""};
  }
  const api={CHAOXING_SELECTORS,completed,inspectTasks,typeOf,indexes,normalizeText,questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
  globalThis.StudyAdapter=api;

@@ -7,37 +7,66 @@
  const logo=`<img src="${url("icons/32.png")}" alt="" width="22">`;
  const switches={mute:"静音播放",jump:"播完下一节",fill:"自动填答",submitQuiz:"弹题自动确认",review:"复习已完成视频",submitWork:"作业自动提交"};
  // Only static extension templates enter this markup. All dynamic content uses text nodes.
- root.innerHTML=`<link rel="stylesheet" href="${url("shared/tokens.css")}"><link rel="stylesheet" href="${url("shared/panel.css")}">
+ root.innerHTML=`<link rel="stylesheet" href="${url("shared/tokens.css")}"><link rel="stylesheet" href="${url("shared/panel.css")}"><link rel="stylesheet" href="${url("shared/workspace.css")}">
  <button id="pill" hidden title="展开知伴">${logo}<span id="brief"></span></button>
- <aside hidden><div id="grip"></div><header>${logo}<b>知伴<span> StudyMate</span></b>
+ <aside hidden><div id="grip"></div><header>${logo}<b>知伴<span> / StudyMate</span></b>
  <button id="settings" title="API 设置"><i class="dot"></i><span id="model">API 设置</span></button>
  <button id="dock" title="切换停靠或浮层">${icon("dock")}</button><button id="min" title="最小化">${icon("min")}</button><button id="close" title="关闭侧栏">${icon("close")}</button></header>
  <div class="tabs"><button id="talk" aria-pressed="true">${icon("chat")}对话问答</button><button id="manage" aria-pressed="false">${icon("play")}课程托管<i class="dot" hidden></i></button></div>
  <div class="view" id="conversation"><button id="mini" hidden></button><div id="messages" role="log">
- <div id="intro"><div class="mark">${logo}</div><h2>今天学点什么？</h2><p>直接粘贴截图，或告诉我想重答的题号。</p>
+ <div id="intro"><div class="eyebrow">当前页面</div><h2 id="contextTitle">学习笔记</h2><p>输入题号重答，或用 Ctrl + V 粘贴截图。</p>
  <button id="setup">${icon("tune")}<div>配置答题 API<small>连接本机 Magpie 或其他模型</small></div><span>→</span></button>
  <button id="read">${icon("doc")}<div>梳理本页知识点<small>提炼重点，整理复习提纲</small></div><span>→</span></button>
  <button id="learn">${icon("play")}<div>打开课程托管<small>播放视频、处理弹题与章节任务</small></div><span>→</span></button></div></div>
  <footer><div id="status" role="status"></div><div id="composer"><div id="images"></div>
  <textarea rows="1" aria-label="输入问题" placeholder="提问，或粘贴截图…"></textarea>
- <div class="bar"><button id="capture">${icon("capture")}框选截图</button><button id="summary">${icon("doc")}总结本页</button><button id="more">更多 ▾</button><button id="send" title="发送">${icon("send")}</button></div></div>
- <div id="moreMenu" hidden><button id="document">文档总结</button><button id="history">聊天记录</button><button id="translate">翻译</button><button id="calculator">计算</button></div></footer></div>
- <div class="view" id="workspace" hidden><section id="hero"><div class="track"><div id="progress"></div></div>
+ <button id="selection" hidden>翻译选中内容</button><div class="bar"><button id="capture">${icon("capture")}框选截图</button><button id="summary">${icon("doc")}总结本页</button><button id="more">更多 ▾</button><button id="send" title="发送">${icon("send")}</button></div></div>
+ <div id="moreMenu" hidden><button id="appearance">切换外观</button><button id="document">文档总结</button><button id="history">聊天记录</button><button id="translate">翻译</button><button id="calculator">计算</button></div></footer></div>
+ <div class="view" id="workspace" hidden><section id="hero"><div id="courseName"></div><div id="meter"><strong id="count"></strong><span id="overall"></span><span id="percentage"></span></div><div class="track"><div id="progress"></div></div>
  <div id="course-status" role="status">准备开始</div><div id="meta">选择本次任务，可在下方调整策略</div>
- <div class="actions" id="start"><button class="primary" id="course">一键托管</button><button id="video">仅视频</button><button id="quiz">仅答题</button></div><button id="stop" hidden>停止托管 <kbd>Esc</kbd></button></section>
- <div id="scroll"><details id="strategy"><summary>播放与答题策略</summary><div id="rate">${[1,1.25,1.5,1.75,2].map(n=>`<button data-rate="${n}">${n}×</button>`).join("")}</div>
+ <div id="start"><div class="actions"><button aria-pressed="true" id="course">视频与答题</button><button id="video">仅视频</button><button id="quiz">仅答题</button></div><button class="primary" id="launch">开始托管</button></div><button id="stop" hidden>停止托管 <kbd>Esc</kbd></button></section>
+ <div id="scroll"><div id="map"></div><details id="strategy"><summary>播放与答题策略</summary><div id="rate">${[1,1.25,1.5,1.75,2].map(n=>`<button data-rate="${n}">${n}×</button>`).join("")}</div>
  ${Object.entries(switches).map(([k,v])=>`<div class="line">${v}<button id="${k}" class="switch" role="switch" aria-label="${v}"></button></div>`).join("")}
  <div id="warn" hidden>开启后将自动提交已填完的作业，请留意核对。</div></details>
- <div id="results" hidden><div class="row"><b>逐题结果</b><div><button id="filter">只看失败</button><button id="retry">重试未完成</button></div></div><div id="cards"></div></div>
+ <div id="todo"></div><div id="results" hidden><div class="row"><b>逐题结果</b><div><button id="filter">只看失败</button><button id="retry">重试未完成</button></div></div><div id="cards"></div></div>
+ <details id="diagnostics"><summary>课程识别检查</summary><p>仅读取本页结构和数量，不发送题目、不开始托管。</p><button id="inspect">检查当前页</button><button id="copyReport" hidden>复制脱敏报告</button><div id="report" role="status"></div></details>
  <details><summary>运行记录</summary><pre id="log"></pre></details></div></div>
  <dialog><img alt="截图预览"></dialog></aside>`;
  document.documentElement.append(host);
  const panel=root.querySelector("aside"),input=root.querySelector("textarea"),dialog=root.querySelector("dialog"),messages=get("messages");
  const prefs={mute:true,fill:true,submitQuiz:true,review:false,jump:false,submitWork:false,rate:1};
+ let mode="course";
+ const looks={desk:"D  暖白工作台",ledger:"A  序列",graphite:"B  监控台",paper:"C  书页"};
+ const appearance=get("appearance");
+ function stylePanel(k){
+  host.dataset.look=looks[k]?k:"desk";
+  appearance.textContent="外观 · "+looks[host.dataset.look]+"  →";
+ }
+ appearance.onclick=()=>{
+  const keys=Object.keys(looks);stylePanel(keys[(keys.indexOf(host.dataset.look)+1)%keys.length]);
+  chrome.storage.local.set({appearance:host.dataset.look})
+ };
+ const pageTitle=document.title.trim()||"当前页面";
+ get("contextTitle").textContent=get("courseName").textContent=pageTitle;
  let width=400,docked=true,busy=false,reading=false,courseRunning=false,seq=0,pending=false,filter=false,lastCards="",rows=[],timer;
- const ready=chrome.storage.local.get(["study-preferences","layout"]).then(data=>{
-  Object.assign(prefs,data["study-preferences"]);width=data.layout?.width||400;docked=data.layout?.docked??true;controls();layout();
+ const ready=chrome.storage.local.get(["study-preferences","layout","appearance"]).then(data=>{
+  stylePanel(data.appearance);Object.assign(prefs,data["study-preferences"]);width=data.layout?.width||400;docked=data.layout?.docked??true;controls();layout();
  });
+ let report="";
+ get("inspect").onclick=async()=>{
+  const result=await msg({study:"diagnose"}).catch(()=>({error:"连接中断，请刷新课程页"}));
+  get("copyReport").hidden=!!result.error;
+  if(result.error){get("report").textContent=result.error;return}
+  report=JSON.stringify(result);
+  get("report").textContent=result.results.map((f,i)=>[
+   (f.top?"主页":"框架 "+i)+" · 视频 "+f.video+" · 弹题 "+f.popups+" · 待核对 "+f.todo,
+   Object.entries(f.types).map(([k,n])=>k+" "+n).join("　"),
+   f.missing.length?"缺少题号 "+f.missing.join("、"):"",
+   f.encrypted?"特殊字体 "+f.encrypted+" 题，建议截图":"",
+   f.top?(f.next?"已找到下一节":"未识别下一节"):"",f.blocked?"等待页面验证":""
+  ].filter(Boolean).join("\n")).join("\n\n")+"\n未连接框架 "+result.unreachable;
+ };
+ get("copyReport").onclick=()=>navigator.clipboard.writeText(report).then(()=>get("copyReport").textContent="已复制",()=>get("copyReport").textContent="无法复制");
  const margin=document.createElement("style");
  function layout(){
   panel.style.setProperty("--width",width+"px");
@@ -71,7 +100,12 @@
  function append(content,kind=""){
   get("intro").hidden=true;const n=document.createElement("div");n.className="message "+kind;n.append(content);messages.append(n);messages.scrollTop=messages.scrollHeight
  }
- const chat=magpieContextChat.create({ask:t=>{notice("");append(t,"ask")},reply:t=>append(studyMarkdown(t)),html:append,editor:()=>input,notice,sync:(images,r,l)=>{
+ let live;
+ const chat=magpieContextChat.create({stream:value=>{
+  if(!value){live?.remove();live=null;return}
+  if(!live){live=make("div","");live.className="message";messages.append(live)}
+  live.textContent=value;messages.scrollTop=messages.scrollHeight;
+ },ask:t=>{notice("");append(t,"ask")},reply:t=>append(studyMarkdown(t)),html:append,editor:()=>input,notice,sync:(images,r,l)=>{
   busy=r;reading=l;get("send").disabled=l;get("send").title=r?"停止回复":"发送";get("send").innerHTML=icon(r?"stop":"send");
   if(r)notice("正在等待回复…");else if(get("status").textContent==="正在等待回复…")notice("");
   get("images").replaceChildren(...images.map((src,i)=>{
@@ -93,13 +127,21 @@
  get("settings").onclick=get("setup").onclick=()=>msg({magpieAction:"open-api-settings"});
  async function api(){
   const data=await msg({study:"api-status"});if(!data)return;
-  get("setup").hidden=data.saved;get("model").textContent=data.saved?"API · "+data.model:"API 设置";get("settings").title="API 设置 · "+data.model+(data.saved?" · 已保存":" · 默认配置")
+  get("settings").querySelector("i").style.background=data.latency?"var(--status-success)":data.saved?"var(--text-secondary)":"var(--brand-gold)";
+  get("setup").hidden=data.saved;get("model").textContent=data.saved?"API · "+data.model:"API 设置";get("settings").title="API 设置 · "+data.model+(data.latency?" · 最近测试 "+data.latency:data.saved?" · 已保存，未验证":" · 默认配置")
  }
  get("more").onclick=()=>get("moreMenu").hidden=!get("moreMenu").hidden;
  root.addEventListener("click",e=>{if(!e.target.closest("#more"))get("moreMenu").hidden=true});
  for(const name of ["document","history"])get(name).onclick=()=>msg({magpieAction:"open-"+name});
  get("read").onclick=get("summary").onclick=()=>chat.send("请总结要点",{task:"网页总结",material:document.body.innerText.slice(0,15000)});
- get("translate").onclick=()=>{const t=input.value||window.getSelection()?.toString();if(t)chat.send(t,{task:"翻译成中文，中文内容译成英文"});else notice("先选中文字或输入待翻译文本")};
+ let selected="";
+ document.addEventListener("selectionchange",()=>{
+   if(panel.hidden||document.activeElement===host)return;
+   selected=window.getSelection()?.toString().trim().slice(0,15000)||"";
+   get("selection").hidden=!selected;
+ });
+ get("selection").onclick=()=>{if(selected)chat.send(selected,{task:"翻译成中文，中文内容译成英文"})};
+ get("translate").onclick=()=>{const t=input.value||selected||window.getSelection()?.toString();if(t)chat.send(t,{task:"翻译成中文，中文内容译成英文"});else notice("先选中文字或输入待翻译文本")};
  get("calculator").onclick=()=>{if(input.value)send({task:"计算并说明步骤"});else notice("请先输入算式")};
  get("capture").onclick=async()=>{
   if(busy||reading)return;panel.hidden=true;
@@ -122,10 +164,21 @@
  function cards(){
   const items=rows.filter(r=>r.state!=="waiting"&&(!filter||r.state==="error"));
   const hash=JSON.stringify([items,filter,rows.length]);if(hash===lastCards)return;lastCards=hash;
-  get("results").hidden=!rows.length;get("retry").disabled=!rows.some(r=>["manual","error","pending"].includes(r.state));
+  get("results").hidden=!rows.length;
+  const failures=rows.filter(r=>["manual","error"].includes(r.state)).length;
+  get("retry").hidden=!failures;get("retry").textContent="重试 "+failures+" 题";
+  get("filter").hidden=!failures&&!filter;
+  get("map").replaceChildren(...rows.map((r,i)=>{
+   const cell=make("button",r.number);cell.className=r.state;cell.title="第 "+r.number+" 题";
+   cell.onclick=()=>{filter=false;get("filter").textContent="只看失败";cards();const n=get("cards").querySelector('[data-id="'+i+'"]');if(n)n.scrollIntoView({block:"center"});else msg({study:"locate",documentId:r.documentId,number:r.number})};
+   return cell
+  }));
   get("cards").replaceChildren(...items.map(r=>{
    const card=make("section","");card.className="card "+r.state;
-   card.append(make("strong","#"+r.number+" · "+({done:"已校验",manual:"待手动",error:"未完成",pending:"解答中",submitted:"等待确认"}[r.state]||"待处理")),make("div",r.text));
+   card.dataset.id=rows.indexOf(r);
+   const title=make("div","");title.className="resultHeading";
+   const label=({done:"已校验",manual:"待处理",error:"未完成",pending:"解答中",submitted:"等待确认"}[r.state]||"待处理");
+   title.append(make("b",String(r.number).padStart(2,"0")),make("strong",r.text.replace(/^第\s*\d+\s*题(?:未完成)?\s*/,"")),make("span",label));card.append(title);
    if(r.analysis)card.append(make("small",r.analysis));
    function action(label,fn){const b=make("button",label);b.onclick=fn;card.append(b)}
    action("定位",()=>msg({study:"locate",documentId:r.documentId,number:r.number}));
@@ -141,13 +194,18 @@
   get("manage").querySelector("i").hidden=get("mini").hidden=get("stop").hidden=!courseRunning;get("start").hidden=courseRunning;
   if(s.running){for(const k in prefs)if(k in s)prefs[k]=s[k];controls()}
   const frames=Object.values(s.frames||{});
+  get("todo").replaceChildren(...frames.flatMap(f=>f.todo||[]).map(t=>make("div",t)));
   rows=frames.flatMap(f=>(f.results||[]).map(r=>({...r,documentId:f.documentId})));
   const count=rows.filter(r=>r.state==="done").length,total=rows.length,progress=total?count+" / "+total+" 题":"";
+  get("meter").hidden=!total;
+  get("count").textContent=count;get("overall").textContent=" / "+total+" 题已校验";
+  get("percentage").textContent=total?Math.round(count*100/total)+"%":"";
+  get("strategy").querySelector("summary").textContent=s.running?"策略   ·   "+prefs.rate+"×   ·   "+(prefs.fill?"自动填答":"手动填答")+(prefs.submitWork?"   ·   自动提交开启":""):"播放与答题策略";
   const elapsed=t=>Math.max(0,Math.floor((Date.now()-t)/1000));
   const p=s.progress;
   const title=!s.running?s.epoch?"已停止":"准备开始":p?"第 "+p.number+" 题 · "+(p.backoff?p.reason+"，准备重试":"第 "+p.attempt+"/"+p.attempts+" 次请求 · "+elapsed(p.started)+" / "+p.timeout+"s"):s.decision?.message||"正在识别课程任务";
   get("course-status").textContent=title;
-  get("meta").textContent=[progress,s.running?prefs.rate+"×":"",s.running?"已运行 "+elapsed(s.started)+" 秒":"",!s.running&&!total?"选择本次任务，可在下方调整策略":""].filter(Boolean).join("  ·  ");
+  get("meta").textContent=[s.running?prefs.rate+"×":"",s.running?"已运行 "+[Math.floor(elapsed(s.started)/60),elapsed(s.started)%60].map(n=>String(n).padStart(2,"0")).join(":"):"",!s.running&&!total?"选择本次任务，可在下方调整策略":""].filter(Boolean).join("  ·  ");
   get("brief").textContent=s.running?progress||"运行中":"知伴";get("mini").textContent=progress+"  "+title;
   get("progress").style.width=(total?100*count/total:0)+"%";
   get("log").textContent=(s.log||[]).slice(-30).map(item=>new Date(item.time).toLocaleTimeString()+" "+item.message).join("\n")||"还没有运行记录";
@@ -160,7 +218,10 @@
   catch(e){if(id===seq){get("course-status").textContent=e.message;get("course-status").style.color="var(--status-danger)";get("course-status").dataset.failure=e.message}}
   finally{if(id===seq){pending=false;get("stop").disabled=false}}
  }
- for(const mode of ["course","video","quiz"])get(mode).onclick=()=>command({study:"course",running:true,mode,...prefs});
+ for(const key of ["course","video","quiz"])get(key).onclick=()=>{
+  mode=key;for(const b of get("start").querySelectorAll(".actions button"))b.setAttribute("aria-pressed",b.id===key)
+ };
+ get("launch").onclick=()=>{get("strategy").open=false;command({study:"course",running:true,mode,...prefs})};
  get("stop").onclick=()=>command({study:"course",running:false});get("retry").onclick=()=>command({study:"retry"});
  window.addEventListener("keydown",e=>{if(e.key==="Escape"&&!panel.hidden&&!dialog.open){if(!get("moreMenu").hidden)get("moreMenu").hidden=true;else if(courseRunning)get("stop").click()}});
  async function refresh(){

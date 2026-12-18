@@ -8,7 +8,7 @@
   const questionPrompt = "返回单个 JSON 对象，字段为 text（给用户的简短说明和一两句解题依据）和 drafts（数组）。用户要求改写、重答或另拟答案时，每题给一个 {number,answer}，number 必须是本次提供的题号。选择题 answer 只能是选项字母，如 B 或 ACD。判断题 answer 只能是正确或错误。多空题每空一行，空内不要换行。其他题的 answer 为可直接填写的纯文本答案。只做解释时将 drafts 设为空数组，在 text 中解释。";
 
   const active=new Map();
-  async function chat(message,signal) {
+  async function chat(message,signal,onText) {
     const question = text(message.text, 16_000);
     const images = Array.isArray(message.images) ? message.images.slice(0, 4).map(getQuestionImage).filter(Boolean) : [];
     if (message.images?.length && !images.length) return { error: "图片数据无法读取，请重新粘贴截图。" };
@@ -39,7 +39,7 @@
         { role: "system", content: questions.length ? `${basePrompt}\n${questionPrompt}` : basePrompt },
         ...history,
         { role: "user", content },
-      ],signal);
+      ],signal,undefined,questions.length?undefined:onText);
       if(signal.aborted)return {error:"已取消"};
       if (!questions.length) return { text: reply };
       try {
@@ -82,7 +82,12 @@
     if(message.magpieAction==="cancel-chat"){active.get(key)?.abort();respond(true);return}
     if (message?.magpieAction !== "context-chat" || sender.id !== chrome.runtime.id || !Number.isInteger(sender.tab?.id)) return;
     const controller=new AbortController();active.set(key,controller);
-    chat(message,controller.signal).then(async result => {
+    let last=0;
+    chat(message,controller.signal,value=>{
+      if(active.get(key)!==controller||controller.signal.aborted||Date.now()-last<65)return;
+      last=Date.now();
+      chrome.tabs.sendMessage(sender.tab.id,{study:"delta",value:value.slice(0,64000),requestId:message.requestId},{documentId:key}).catch(()=>{});
+    }).then(async result => {
       if(controller.signal.aborted)return respond({error:"已取消，草稿已保留"});
       if(active.get(key)===controller)active.delete(key);
       if (!sender.tab.incognito && !result.error) {

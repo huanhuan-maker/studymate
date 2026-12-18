@@ -64,3 +64,12 @@ test("outstanding documents and inactive quiz tabs block navigation",()=>{
 test("last chapter cannot navigate",()=>{
  const s=ready();s.frames[0].last="末章";s.settled=100;assert.equal(core.decision(s,4200).message,"末章");
 });
+
+test("ignore hidden frame descendants and errored auxiliary frames",()=>{
+ const frames=[{frameId:0,url},{frameId:1,parentFrameId:0,url:url+"/hidden"},{frameId:2,parentFrameId:1,url},{frameId:3,parentFrameId:0,url,errorOccurred:true},{frameId:4,parentFrameId:0,url}];
+ assert.deepEqual(core.activeFrames(frames,{0:{hiddenFrames:[url+"/hidden"]}}).map(f=>f.frameId),[0,4]);
+});
+test("nested video frame must connect",()=>{
+ const s=ready();s.frames[1].required=["https://course.chaoxing.com/missing"];
+ s.settled=100;assert.match(core.decision(s,4200).message,/框架加载/);
+});

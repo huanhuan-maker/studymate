@@ -36,6 +36,17 @@ async function control(m,s){
   chrome.tabs.sendMessage(id,{study:"wake",running:state.running}).catch(()=>{});
   return state;
  }
+ if(m.study==="submission"){
+  if(!state.running||state.epoch!==m.epoch||!state.submitWork||!state.exam||state.frames[s.frameId]?.documentId!==s.documentId)return {ok:false};
+  const lockKey="submit:"+id;
+  const locks=(await chrome.storage.session.get(lockKey))[lockKey]||{};
+  const lock=locks[m.key];
+  if(m.stage==="submit"&&!lock)locks[m.key]={owner:s.documentId,confirmed:false};
+  else if(m.stage==="confirm"&&lock?.owner===s.documentId&&!lock.confirmed)lock.confirmed=true;
+  else return {ok:false};
+  await chrome.storage.session.set({[lockKey]:locks});
+  return {ok:true};
+ }
  if(m.study==="media-claim"){
   if(!state.running||m.epoch!==state.epoch)return {accepted:false};
   if((state.expected||[]).some(f=>!state.frames[f.frameId]||state.frames[f.frameId].documentId!==f.documentId))return {accepted:false};
@@ -46,9 +57,14 @@ async function control(m,s){
  }
  if(m.study==="frame-report"){
   const live=await chrome.webNavigation.getAllFrames({tabId:id});
-  state.expected=(live||[]).filter(f=>!f.errorOccurred&&StudyCourse.supported(f.url));
+  state.expected=StudyCourse.activeFrames(live||[],state.frames);
   const frame=state.expected.find(f=>f.frameId===s.frameId);
-  if(!frame||frame.documentId!==s.documentId)return state;
+  if(!frame||frame.documentId!==s.documentId)return {inactive:true};
+  if(frame.parentFrameId>=0&&state.expected.some(f=>f.frameId===frame.parentFrameId)&&!state.frames[frame.parentFrameId])return {inactive:true};
+  const parent=state.frames[frame.parentFrameId];
+  const finished=parent?.finishedFrames?.includes(frame.url);
+  if(finished&&!state.review&&m.media){m.media=0;if(m.status==="playing")m.status="ready"}
+  m.skipMedia=!!finished&&!state.review;
   for(const [frameId,f] of Object.entries(state.frames)){
    if(!state.expected.some(active=>active.frameId===Number(frameId)&&active.documentId===f.documentId))delete state.frames[frameId];
   }
@@ -62,22 +78,40 @@ async function control(m,s){
   StudyCourse.log(state,"开始切换下一节",now);await write(id,state);return {accepted:true};
  }
  if(m.study==="course-log"&&m.epoch===state.epoch){StudyCourse.log(state,m.message,now);await write(id,state);}
- return {...state,frameId:s.frameId};
+ return {...state,skipMedia:m.skipMedia,frameId:s.frameId};
 }
-chrome.action.onClicked.addListener(async tab=>{
+async function toggleWorkspace(tab){
  if(!tab.id)return;
  try{await chrome.tabs.sendMessage(tab.id,{study:"toggle"},{frameId:0})}
- catch{await chrome.tabs.create({url:chrome.runtime.getURL("api-settings/index.html")})}
-});
+ catch{
+  try{
+   if(!/^https?:/.test(tab.url))throw Error("restricted");
+   const js=chrome.runtime.getManifest().content_scripts.find(c=>c.js.includes("ui.js")).js;
+   const files=js.filter(f=>StudyCourse.supported(tab.url)||!["runner.js","context-chat/paste.js"].includes(f));
+   await chrome.scripting.executeScript({target:{tabId:tab.id},files});
+   await chrome.tabs.sendMessage(tab.id,{study:"toggle"},{frameId:0});
+  }catch{await chrome.tabs.create({url:chrome.runtime.getURL("api-settings/index.html")})}
+ }
+}
+chrome.action.onClicked.addListener(toggleWorkspace);
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
  if(s.id!==chrome.runtime.id||!s.tab)return;
- if(["course","course-state","frame-report","navigate","course-log","retry","media-claim","update-config"].includes(m.study)){
+ if(["course","course-state","frame-report","navigate","course-log","retry","media-claim","update-config","submission"].includes(m.study)){
   serial(s.tab.id,()=>control(m,s)).then(reply,e=>reply({error:String(e.message)}));return true;
  }
  const id=s.tab.id;
  if(m.study==="cancel-solve"&&controllers.get(id)?.task===m.task){controllers.get(id)?.abort();return}
+ if(s.frameId===0&&m.study==="diagnose"){
+  if(!StudyCourse.supported(s.url)){reply({error:"请打开学习通课程章节或作业页面"});return}
+  chrome.webNavigation.getAllFrames({tabId:id}).then(async frames=>{
+   const results=await Promise.all(frames.filter(f=>StudyCourse.supported(f.url)).map(f=>
+    chrome.tabs.sendMessage(id,{study:"diagnose-frame"},{documentId:f.documentId}).catch(()=>null)));
+   reply({results:results.filter(Boolean),unreachable:results.filter(v=>!v).length})
+  }).catch(()=>reply({error:"无法连接课程页面"}));return true;
+ }
  if(s.frameId===0&&m.study==="api-status"){
-  magpieApiSettings.read().then(c=>reply({model:c.model,saved:c.saved!==false}));return true;
+  Promise.all([magpieApiSettings.read(),chrome.storage.session.get("health")]).then(([c,{health}])=>reply({model:c.model,saved:c.saved!==false,
+   latency:health?.baseUrl===c.baseUrl&&health?.model===c.model&&Date.now()-health.at<300000?health.latency:null}));return true;
  }
  if(s.frameId===0&&m.study==="collect"){
   chrome.webNavigation.getAllFrames({tabId:id}).then(frames=>Promise.all(frames.filter(f=>f.frameId&&StudyCourse.supported(f.url)).map(async f=>{
@@ -114,20 +148,22 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
   return true;
  }
  if(m.study==="capture"){
+  if(!s.tab.active||s.frameId!==0){reply({error:"请切回原标签页再截图"});return}
   chrome.tabs.captureVisibleTab(s.tab.windowId,{format:"png"}).then(data=>reply({data}),()=>reply({error:"截图失败，请先点击工具栏知伴图标授权本页"}));return true;
  }
 });
 chrome.tabs.onUpdated.addListener((id,change)=>{
  if(!change.url)return;
  serial(id,async()=>{
-  const state=await read(id);if(!state?.running)return;
+  const state=await read(id);if(!state)return;
+  if(!state.running){if(state.page!==change.url)await chrome.storage.session.remove(key(id));return}
   controllers.get(id)?.abort();state.frames={};state.page=change.url;state.progress=null;state.settled=0;state.navigation=null;state.epoch=crypto.randomUUID();
   if(!StudyCourse.supported(change.url)){state.running=false;StudyCourse.log(state,"离开课程网站，已停止",Date.now())}
   else StudyCourse.log(state,"章节页面已变化，重新识别任务",Date.now());
   await write(id,state);
  });
 });
-chrome.tabs.onRemoved.addListener(id=>{controllers.get(id)?.abort();controllers.delete(id);chrome.storage.session.remove(key(id));});
+chrome.tabs.onRemoved.addListener(id=>{controllers.get(id)?.abort();controllers.delete(id);chrome.storage.session.remove([key(id),"submit:"+id]);});
 chrome.webNavigation.onCommitted.addListener(details=>{
  if(details.frameId===0)return;
  serial(details.tabId,async()=>{

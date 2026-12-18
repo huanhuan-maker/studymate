@@ -18,6 +18,11 @@
     stream.setAttribute("aria-checked",config.stream !== false);
   }
 
+  async function grant(base){
+    const target=new URL(base);
+    const origins=[target.protocol+"//"+target.hostname+"/*"];
+    if(!await chrome.permissions.request({origins}))throw Error("未获此服务的访问权限，请允许后重试");
+  }
   const providers=document.querySelector("#providers");
   const presets=[
     ["Magpie 本地",settings.defaults.baseUrl,settings.defaults.model],
@@ -52,6 +57,7 @@
       button.disabled=true;showStatus(list?"正在读取模型…":"正在测试连接…");
       try{
         const c=settings.normalize({baseUrl:baseUrl.value,apiKey:apiKey.value,model:list?"list":model.value});
+        await grant(c.baseUrl);if(token!==revision)return;
         const headers={"Content-Type":"application/json"};
         if(c.apiKey)headers.Authorization="Bearer "+c.apiKey;
         const r=await fetch(c.baseUrl+(list?"/models":settings.route),{
@@ -67,6 +73,7 @@
           showStatus("已获取 "+names.length+" 个模型 · "+time+" · 点击模型框选择");model.focus();
         }else{
           if(!data.choices?.[0]?.message?.content)throw Error("接口已响应，未收到文本");
+          await chrome.storage.session.set({health:{baseUrl:c.baseUrl,model:c.model,latency:time,at:Date.now()}});
           showStatus("连接正常 · "+time+" · 请求获准 · 文本可用 · 图片待验证");
         }
       }catch(e){if(token===revision)showStatus(e.name==="TimeoutError"?"连接超时":e.message==="Failed to fetch"?"无法连接，请检查 API 地址和网关":e.message,true)}
@@ -105,10 +112,13 @@
     restoreButton.disabled = true;
     [baseUrl, apiKey, model, timeoutSeconds, retries].forEach((input) => { input.readOnly = true; });
     try {
+      await grant(config.baseUrl);
+      const previous=await settings.read();
+      if(config.apiKey!==previous.apiKey)await chrome.storage.session.remove("health");
       fill(await settings.save(config));
       showStatus("已保存。下一次解题会使用这套配置。");
-    } catch {
-      showStatus("未能保存 API 设置，请重试。", true);
+    } catch (error) {
+      showStatus(error.message||"未能保存 API 设置，请重试。", true);
     } finally {
       saveButton.disabled = false;
       restoreButton.disabled = false;

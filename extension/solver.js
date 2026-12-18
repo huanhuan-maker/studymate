@@ -104,7 +104,7 @@
 
   class ChatServiceError extends Error {}
 
-  async function readChatReply(response) {
+  async function readChatReply(response,onText) {
     if (!response.headers?.get("content-type")?.includes("text/event-stream")) {
       const reply = await response.json();
       return reply.choices?.[0]?.message?.content;
@@ -123,6 +123,7 @@
       // are deliberately excluded from both the answer and the UI.
       if (typeof choice?.delta?.content==="string") content+=choice.delta.content;
       if (typeof choice?.message?.content==="string") content+=choice.message.content;
+      if(content)onText?.(content);
       if (choice?.finish_reason) finished=true;
       if (content.length>2_000_000) throw new ChatServiceError("模型响应过长");
     }
@@ -142,7 +143,7 @@
     return content;
   }
 
-  async function requestChat(config, messages, signal, onProgress) {
+  async function requestChat(config, messages, signal, onProgress,onText) {
     const headers = { "Content-Type": "application/json" };
     if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
     const timeout = (config.timeoutSeconds || 90) * 1000;
@@ -163,7 +164,7 @@
           error.retryable = [408,429,500,502,503,504].includes(response.status);
           throw error;
         }
-        const message = await readChatReply(response);
+        const message = await readChatReply(response,onText);
         if (typeof message !== "string" || !message.trim()) throw new ChatServiceError("模型未返回答案");
         return message.trim();
       } catch (error) {

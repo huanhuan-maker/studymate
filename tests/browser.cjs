@@ -27,12 +27,17 @@ async function run(){
     const body=JSON.parse(opts.body),content=body.messages.at(-1).content;
     const text=typeof content==="string"?content:content[0].text;
     globalThis.imageCount=Array.isArray(content)?content.length-1:0;
+    if(text==="流式演示"){
+     const packet=s=>"data: "+JSON.stringify({choices:[{delta:{content:s,reasoning_content:"PRIVATE"}}]})+"\n\n";
+     const bytes=s=>new TextEncoder().encode(s);
+     return new Response(new ReadableStream({start(c){c.enqueue(bytes(packet("第一段")));setTimeout(()=>{c.enqueue(bytes(packet("第二段")+"data: [DONE]\n\n"));c.close()},850)}}),{headers:{"Content-Type":"text/event-stream"}});
+    }
     if(text==="模拟失败")return new Response("",{status:401});
     if(text==="尝试 Markdown")return new Response(JSON.stringify({choices:[{message:{content:"**重点**\n```js\n<test>\n```"}}]}));
     if(text.includes("正文含有"))return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({kind:"text",answer:"C# 示例",analysis:"测试依据"})}}]}));
     if(text.includes("临时失败")&&!globalThis.didFail){globalThis.didFail=true;return new Response("",{status:401})}
     let referred;try{const parsed=JSON.parse(text);if(parsed.questions?.length)referred=parsed.questions}catch{}
-    const choice=referred?{text:"第二个选项符合条件。",drafts:referred.map(q=>({number:q.number,answer:"B"}))}:text.includes("单选")?{kind:"choice",answer:["B"],analysis:"根据题目条件，第二个选项符合要求。"}:
+    const choice=referred?{text:"第二个选项符合条件。",drafts:referred.map(q=>({number:q.number,answer:q.stem.includes("两个空")?"甲\n乙":"B"}))}:text.includes("单选")?{kind:"choice",answer:["B"],analysis:"根据题目条件，第二个选项符合要求。"}:
      text.includes("多选")?{kind:"choice",answer:["A","C"],analysis:"第一和第三项均满足条件。"}:text.includes("填空")?{kind:"fill",answer:["第一空","第二空"],analysis:"分别填写对应概念。"}:
      text.includes("简答")?{kind:"text",answer:"当 a < b 时成立。",analysis:"比较两个值的大小即可。"}:{kind:"judgment",answer:true,analysis:"按定义判断，此说法成立。"};
     return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(choice)}}]}));
@@ -86,7 +91,7 @@ async function run(){
   }
   await check("cross-origin video quiz, correct judgment selection, resume and next chapter",async()=>{
    await page.goto(origin+"/course?chapter=1");await open(page);
-   const root=page.locator("#studymate");await setSwitch(root.locator("#jump"),true);await root.locator("#course").click();
+   const root=page.locator("#studymate");await setSwitch(root.locator("#jump"),true);await root.locator("#course").click();await root.locator("#launch").click();
    await page.waitForURL("**/course?chapter=2",{timeout:22000});
    await page.waitForFunction(()=>document.querySelector("video")?.ended,{timeout:10000});
    const s=await state(page);
@@ -97,14 +102,14 @@ async function run(){
   await check("a delayed model response cannot fill after stop",async()=>{
    await worker.evaluate(()=>{delay=1800});
    await page.goto(origin+"/question");await open(page);
-   await page.locator("#studymate #quiz").click();
+   await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
    await page.waitForTimeout(1200);await page.locator("#studymate #stop").click();
    await page.waitForTimeout(2200);
    assert.equal(await page.locator('[data-study-question] input:checked').count(),0);
    await worker.evaluate(()=>{delay=0});
   });
   await check("verification dialog blocks playback and chapter navigation",async()=>{
-   await page.goto(origin+"/blocked");await open(page);await setSwitch(page.locator("#studymate #jump"),true);await page.locator("#studymate #course").click();
+   await page.goto(origin+"/blocked");await open(page);await setSwitch(page.locator("#studymate #jump"),true);await page.locator("#studymate #course").click();await page.locator("#studymate #launch").click();
    await page.waitForTimeout(4500);assert.equal(page.url(),origin+"/blocked");
    assert.equal(await page.locator("video").evaluate(v=>v.paused),true);
    assert.match((await state(page)).decision.message,/验证/);
@@ -112,7 +117,7 @@ async function run(){
   });
   await check("503 retry yields an answer and concise explanation",async()=>{
    await worker.evaluate(()=>{failuresLeft=1;requests=0});
-   await page.goto(origin+"/question");await open(page);await page.locator("#studymate #quiz").click();
+   await page.goto(origin+"/question");await open(page);await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
    await page.locator("#course-status").filter({hasText:"准备重试"}).waitFor();
    await page.locator('[data-study-question] input').nth(1).waitFor();
    await page.waitForFunction(()=>document.querySelectorAll('[data-study-question] input')[1].checked,{timeout:12000});
@@ -130,9 +135,9 @@ async function run(){
    assert.equal(await settings.locator("#timeout-seconds").inputValue(),"150");assert.equal(await settings.locator("#model").inputValue(),"group/group");await settings.close();
   });
   await check("stopping one tab does not stop another tab",async()=>{
-   await page.goto(origin+"/course?chapter=2");await open(page);await page.locator("#studymate #video").click();
+   await page.goto(origin+"/course?chapter=2");await open(page);await page.locator("#studymate #video").click();await page.locator("#studymate #launch").click();
    const other=await context.newPage();await other.goto(origin+"/question");await open(other);
-   await other.locator("#studymate #quiz").click();await other.locator("#studymate #stop").click();
+   await other.locator("#studymate #quiz").click();await other.locator("#studymate #launch").click();await other.locator("#studymate #stop").click();
    assert.equal((await state(page)).running,true);assert.equal((await state(other)).running,false);
    await page.locator("#studymate #stop").click();await other.close();
   });
@@ -147,7 +152,7 @@ async function run(){
    assert.deepEqual(dimensions,[240,140]);
   });
   await check("multiple frame videos play sequentially",async()=>{
-   await page.goto(origin+"/parallel");await open(page);await page.locator("#studymate #video").click();
+   await page.goto(origin+"/parallel");await open(page);await page.locator("#studymate #video").click();await page.locator("#studymate #launch").click();
    await page.waitForFunction(()=>document.querySelectorAll("iframe").length===2);
    await Promise.all(page.frames().filter(f=>f.url().startsWith(media+"/video/plain")).map(f=>f.waitForFunction(()=>document.querySelector("video")?.ended,{timeout:12000})));
    assert.equal(await page.evaluate(()=>overlap),false);
@@ -156,7 +161,7 @@ async function run(){
   });
   await check("manual video quiz confirmation pauses, then resumes across chapters",async()=>{
    await page.goto(origin+"/course?chapter=1");await open(page);
-   const root=page.locator("#studymate");await setSwitch(root.locator("#submitQuiz"),false);await setSwitch(root.locator("#jump"),true);await root.locator("#course").click();
+   const root=page.locator("#studymate");await setSwitch(root.locator("#submitQuiz"),false);await setSwitch(root.locator("#jump"),true);await root.locator("#course").click();await root.locator("#launch").click();
    const frame=page.frames().find(f=>f.url().startsWith(media+"/video/lesson"));
    await frame.waitForFunction(()=>document.querySelectorAll(".ans-videoquiz input")[1]?.checked,{timeout:12000});
    await page.waitForTimeout(500);assert.equal(await frame.locator("video").evaluate(v=>v.paused),true);assert.equal(page.url(),origin+"/course?chapter=1");
@@ -172,30 +177,30 @@ async function run(){
    assert.match(await root.locator("#messages").innerText(),/已填入第 1 题/);
   });
   await check("fill-in answers map to each actual blank",async()=>{
-   await page.goto(origin+"/blanks");await open(page);await page.locator("#studymate #quiz").click();
+   await page.goto(origin+"/blanks");await open(page);await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
    await page.waitForFunction(()=>document.querySelectorAll('[data-study-question] input')[1].value==="第二空");
    assert.equal(await page.locator('[data-study-question] input').nth(0).inputValue(),"第一空");
    await page.locator("#studymate #stop").click();
   });
   await check("multiple-choice filling removes an extra previously checked option",async()=>{
-   await page.goto(origin+"/multi");await open(page);await page.locator("#studymate #quiz").click();
+   await page.goto(origin+"/multi");await open(page);await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
    await page.waitForFunction(()=>document.querySelectorAll('[data-study-question] input')[2].checked);
    const selected=await page.locator('[data-study-question] input').evaluateAll(nodes=>nodes.map(n=>n.checked));
    assert.deepEqual(selected,[true,false,true]);await page.locator("#studymate #stop").click();
   });
   await check("rich text bridge synchronizes the editor and hidden form field",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?rich=1");await open(page);
-   await page.locator("#studymate #quiz").click();
+   await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
    await page.waitForFunction(()=>document.querySelector("#saved").value.includes("a < b"));
    assert.equal(await page.locator("#saved").inputValue(),"当 a < b 时成立。");
    await page.locator("#studymate #stop").click();
   });
   await check("work submission waits by default and submits only when explicitly enabled",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=1");await open(page);
-   const root=page.locator("#studymate");await setSwitch(root.locator("#submitWork"),false);await root.locator("#quiz").click();
+   const root=page.locator("#studymate");await setSwitch(root.locator("#submitWork"),false);await root.locator("#quiz").click();await root.locator("#launch").click();
    await page.waitForFunction(()=>document.querySelectorAll(".answerBg input")[1].checked);await page.waitForTimeout(1200);
    assert.equal(await page.evaluate(()=>window.submissionCount||0),0);await root.locator("#stop").click();
-   await setSwitch(root.locator("#submitWork"),true);await root.locator("#quiz").click();
+   await root.locator("#strategy summary").click();await setSwitch(root.locator("#submitWork"),true);await root.locator("#quiz").click();await root.locator("#launch").click();
    await page.locator("[data-study-submitted]").waitFor();
    assert.equal(await page.evaluate(()=>window.submissionCount),1);assert.equal(await page.evaluate(()=>window.confirmationCount),1);
    await root.locator("#stop").click();
@@ -211,8 +216,8 @@ async function run(){
   await check("disabling submission while running and stopping use acknowledged state",async()=>{
     await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=2");await open(page);
     await setSwitch(page.locator("#submitWork"),true);
-    await worker.evaluate(()=>{delay=900});await page.locator("#quiz").click();
-    await setSwitch(page.locator("#submitWork"),false);
+    await worker.evaluate(()=>{delay=900});await page.locator("#quiz").click();await page.locator("#launch").click();
+    await page.locator("#strategy summary").click();await setSwitch(page.locator("#submitWork"),false);
     await page.waitForTimeout(150);
     assert.equal((await state(page)).submitWork,false,"toggle must update worker");
     await page.waitForFunction(()=>document.querySelectorAll(".answerBg input")[1].checked);
@@ -263,7 +268,7 @@ async function run(){
    await page.goto(origin+"/sample");
    await page.evaluate(()=>{document.body.innerHTML='<section data-study-question><h3>40. (简答题) 正文含有【填空题】</h3><textarea></textarea></section><section data-study-question><h3>41. (简答题) 临时失败</h3><textarea></textarea></section>'});
    await worker.evaluate(()=>{requests=0;globalThis.didFail=false});await open(page);
-   await page.locator("#quiz").click();await page.locator("#cards .error").waitFor();
+   await page.locator("#quiz").click();await page.locator("#launch").click();await page.locator("#cards .error").waitFor();
    assert.equal(await page.locator("section[data-study-question] textarea").first().inputValue(),"C# 示例");
    await page.locator("#stop").click();await page.locator("#stop").waitFor({state:"hidden"});
    await page.locator("#cards .error button").filter({hasText:"重试"}).click();
@@ -272,7 +277,7 @@ async function run(){
   });
   await check("image-only cross origin question uses a restricted image fallback",async()=>{
    await page.bringToFront();await page.goto(origin+"/cross-image");await open(page);
-   await page.locator("#quiz").click();await page.locator("#cards .card").filter({hasText:"已校验"}).waitFor();
+   await page.locator("#quiz").click();await page.locator("#launch").click();await page.locator("#cards .card").filter({hasText:"已校验"}).waitFor();
    assert.equal(await worker.evaluate(()=>globalThis.proxyCalls),1);
    assert.equal(await worker.evaluate(()=>imageCount),1);await page.locator("#stop").click();
   });
@@ -284,6 +289,64 @@ async function run(){
    await settings.locator("#models-button").click();await settings.locator("#status").filter({hasText:"已获取"}).waitFor();
    await settings.locator("#model").fill("sample/model");await settings.locator("#test").click();
    await settings.locator("#status").filter({hasText:"文本可用"}).waitFor();await settings.close()
+  });
+  await check("ordinary sites are not injected on navigation",async()=>{
+   await context.route("https://plain.example.org/**",route=>route.fulfill({body:"<h1>ordinary</h1>",contentType:"text/html"}));
+   await page.goto("https://plain.example.org/");
+   assert.equal(await page.locator("#studymate").count(),0);
+   const m=await worker.evaluate(()=>chrome.runtime.getManifest());
+   assert.ok(!m.host_permissions.includes("<all_urls>")&&m.permissions.includes("scripting"));
+  });
+  await check("toolbar injection creates one workspace on an authorized non-course page",async()=>{
+   await context.route("http://127.0.0.1:32145/**",route=>route.fulfill({body:"<h1>ordinary</h1>",contentType:"text/html"}));
+   await page.goto("http://127.0.0.1:32145/");
+   const toggle=()=>worker.evaluate(async url=>toggleWorkspace((await chrome.tabs.query({})).find(t=>t.url===url)),page.url());
+   assert.equal(await page.locator("#studymate").count(),0);
+   await toggle();await page.locator("#studymate aside").waitFor();
+   await toggle();await page.locator("#studymate aside").waitFor({state:"hidden"});
+   assert.equal(await page.locator("#studymate").count(),1);
+  });
+  await check("read-only course inspection, incomplete resources and hidden video",async()=>{
+   await page.goto(origin+"/chapter");
+   await page.evaluate(media=>{document.body.innerHTML='<div class="ans-attach-ct"><iframe src="'+media+'/ananas/modules/pdf/index.html"></iframe></div><ul class="prev_ul"><li id="dct1" class="active">课堂</li><li id="dct2">章节测验</li></ul><iframe hidden src="'+media+'/video/plain?hidden=1"></iframe><a href="/bad" data-study-next>下一节</a>'},media);
+   await page.waitForLoadState("load");await open(page);
+   await page.locator("#diagnostics summary").click();await page.locator("#inspect").click();
+   await page.locator("#report").filter({hasText:"待核对 2"}).waitFor();
+   assert.ok(!(await state(page))?.running);
+   await page.locator("#course").click();await page.locator("#launch").click();
+   await page.locator("#todo").filter({hasText:"PDF"}).waitFor();
+   await page.waitForTimeout(3600);assert.equal(page.url(),origin+"/chapter");
+   assert.ok(await page.frames().find(f=>f.url().includes("hidden=1")).evaluate(()=>document.querySelector("video").paused));
+   await page.locator("#stop").click();
+  });
+  await check("stream updates before completion without hidden fields",async()=>{
+   await page.goto(origin+"/chat");await open(page,false);
+   await page.locator("#studymate textarea").fill("流式演示");
+   await page.locator("#send").click();
+   await page.locator("#messages .message").filter({hasText:/^第一段$/}).waitFor();
+   await page.locator("#messages .message").filter({hasText:"第一段第二段"}).waitFor();
+   assert.doesNotMatch(await page.locator("#messages").innerText(),/PRIVATE/);
+  });
+  await check("41/42 drafts protect edits and support multiple blanks",async()=>{
+   await page.goto(origin+"/mooc-ans/mooc2/work/dowork?draft=1");
+   await page.evaluate(()=>{document.body.innerHTML='<section class="questionLi"><h3>41. (填空题) 两个空</h3><input type="text"><input type="text"></section><section class="questionLi"><h3>42. (简答题) 解释一下</h3><textarea id="manualAnswer"></textarea></section>'});
+   await open(page,false);
+   await page.locator("#studymate textarea").fill("重答41题和42题");await page.locator("#send").click();
+   const apply=page.locator("[data-magpie-fill]");await apply.nth(1).waitFor();
+   await page.locator("#manualAnswer").fill("我的修改");await apply.nth(0).click();await apply.nth(1).click();
+   assert.deepEqual(await page.locator(".questionLi input").evaluateAll(nodes=>nodes.map(n=>n.value)),["甲","乙"]);
+   assert.equal(await page.locator("#manualAnswer").inputValue(),"我的修改");
+   assert.match(await page.locator("#studymate #status").innerText(),/变化/);
+  });
+  await check("session submission lock survives restart with no success marker",async()=>{
+   await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=3&id=123");
+   await page.evaluate(()=>{document.querySelector("[data-study-work-submit]").onclick=()=>window.count=(window.count||0)+1});
+   await open(page);await setSwitch(page.locator("#submitWork"),true);
+   await page.locator("#quiz").click();await page.locator("#launch").click();
+   await page.waitForFunction(()=>window.count===1);await page.locator("#stop").click();
+   await page.locator("#launch").click();
+   await page.locator("#course-status").filter({hasText:"重复提交"}).waitFor();
+   assert.equal(await page.evaluate(()=>window.count),1);await page.locator("#stop").click();
   });
   fs.writeFileSync("test-results/browser.json",JSON.stringify({passed,failures},null,2));
   assert.equal(failures.length,0,failures.join("\n"));

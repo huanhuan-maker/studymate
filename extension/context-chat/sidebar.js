@@ -21,7 +21,7 @@
     }
   }
 
-  function create({ ask, reply, html, notice, sync, editor }) {
+  function create({ ask, reply, html, notice, sync, editor, stream }) {
     let images = [];
     let busy = false;
     let reading = false;
@@ -32,7 +32,10 @@
     let lastRow = null;
     let nextDraft = 0;
     let root = null;
-    let currentPage = location.href;
+    let currentPage = location.href,requestId;
+    chrome.runtime.onMessage.addListener(m=>{
+      if(busy&&m.study==="delta"&&m.requestId===requestId&&currentPage===location.href)stream(m.value);
+    });
 
     function resetOnNavigation() {
       if (currentPage === location.href) return;
@@ -209,7 +212,9 @@
       state();
       try {
         const text = tool?.material ? label + "\n以下为待分析材料：\n" + String(tool.material).slice(0, 15000) : tool ? label : request;
-        const response = await chrome.runtime.sendMessage({ magpieAction: "context-chat", text, label, images: attachments, questions, history: tool ? [] : history.slice(-8) });
+        requestId=crypto.randomUUID();
+        const response = await chrome.runtime.sendMessage({ magpieAction: "context-chat",requestId, text, label, images: attachments, questions, history: tool ? [] : history.slice(-8) });
+        stream("");
         if (disposed || startedPage !== location.href) return;
         if (response?.error || !response) {
           if (!tool) images = attachments;
@@ -227,7 +232,7 @@
           reply("侧栏助手暂时不可用，请重试或重新加载扩展。");
         }
       } finally {
-        busy = false;
+        stream("");busy = false;
         state();
       }
     }

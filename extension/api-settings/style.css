@@ -30,3 +30,6 @@ button:not(.switch):hover{background:var(--bg-subtle)}
 #clear{margin-top:12px}details{border:1px solid var(--border-hairline)}
 @media(prefers-color-scheme:dark){#save-settings,.magpie-primary{color:#061816;background:#37b7a8!important}}
 @media(max-width:760px){main{display:block;padding:10px;margin:0}nav{position:static;display:flex;flex-wrap:wrap;margin-bottom:16px;gap:1px}nav strong{width:100%;padding:8px}nav small{display:none}nav a{padding:6px;font-size:12px}nav svg{display:none}article{padding:14px}#providers{grid-template-columns:1fr 1fr}}
+:root{color-scheme:light;--bg-canvas:#faf7ef;--bg-surface:#fffdf9;--bg-subtle:#eee7db;--brand-primary:#914623;--brand-primary-grad:#914623;--brand-ring:0 0 0 3px #91462318;--brand-tint:#f2e9da;--text-primary:#302d27;--text-secondary:#695f55;--border-strong:#cfc5b5;--border-hairline:#e1d9cb;--shadow-sm:none;--status-danger:#ab3021;--status-danger-bg:#fbe7df}
+article,nav a,input,textarea,button:not(.switch){border-radius:6px}
+#save-settings,.magpie-primary{color:#fff;background:#914623!important}

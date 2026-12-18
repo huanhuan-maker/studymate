@@ -1,9 +1,14 @@
 from pathlib import Path
-import json,zipfile,re
+import json,zipfile,re,argparse
+parser=argparse.ArgumentParser()
+parser.add_argument("--target",choices=["preview","store"],default="preview")
+store=parser.parse_args().target=="store"
 base=Path(__file__).resolve().parents[1]
 root=base/'extension'
 m=json.loads((root/'manifest.json').read_text('utf8'))
 out=base/'dist';out.mkdir(exist_ok=True)
+if store:
+ out=out/"store";out.mkdir(exist_ok=True)
 target=out/f"studymate-{m['version']}.zip"
 for entry in m['content_scripts']:
  for p in entry['js']: assert (root/p).is_file(),p
@@ -17,7 +22,7 @@ with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as z:
   z.write(p,p.relative_to(root))
  for name in ['LICENSE','PRIVACY.md','THIRD_PARTY_NOTICES.md']:z.write(base/name,name)
  for name in ['USAGE.md','TROUBLESHOOTING.md']:z.write(base/'docs'/name,name)
- z.writestr('INSTALL.txt',
+ if not store:z.writestr('INSTALL.txt',
   '知伴 StudyMate 开发预览版\n\n'
   '1. 将 ZIP 解压到长期保留的文件夹，打开这层文件夹应直接看到 manifest.json。\n'
   '2. Edge 输入 edge://extensions/，Chrome 输入 chrome://extensions/。\n'

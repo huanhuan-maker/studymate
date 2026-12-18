@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "知伴 StudyMate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "自带 API 的学习助手，支持页面问答、截图、文档与视频复习。",
   "action": {
     "default_title": "打开知伴"
@@ -18,10 +18,24 @@
   "permissions": [
     "storage",
     "activeTab",
-    "webNavigation"
+    "webNavigation",
+    "scripting"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "https://*.chaoxing.com/*",
+    "https://*.xuexitong.com/*",
+    "https://*.zhihuishu.com/*",
+    "https://*.yuketang.cn/*",
+    "https://*.icve.com.cn/*",
+    "https://*.icourse163.org/*",
+    "https://*.sflep.com/*",
+    "https://*.ouchn.cn/*",
+    "https://*.ulearning.cn/*",
+    "https://*.uooc.net/*",
+    "https://*.zjooc.cn/*",
+    "https://*.cqooc.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "options_ui": {
     "page": "api-settings/index.html",
@@ -43,7 +57,18 @@
     },
     {
       "matches": [
-        "<all_urls>"
+        "https://*.chaoxing.com/*",
+        "https://*.xuexitong.com/*",
+        "https://*.zhihuishu.com/*",
+        "https://*.yuketang.cn/*",
+        "https://*.icve.com.cn/*",
+        "https://*.icourse163.org/*",
+        "https://*.sflep.com/*",
+        "https://*.ouchn.cn/*",
+        "https://*.ulearning.cn/*",
+        "https://*.uooc.net/*",
+        "https://*.zjooc.cn/*",
+        "https://*.cqooc.com/*"
       ],
       "js": [
         "editor.js",
@@ -79,11 +104,17 @@
       "resources": [
         "shared/tokens.css",
         "shared/panel.css",
-        "icons/32.png"
+        "icons/32.png",
+        "shared/workspace.css"
       ],
       "matches": [
-        "<all_urls>"
+        "https://*/*",
+        "http://*/*"
       ]
     }
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://[::1]/*"
   ]
 }

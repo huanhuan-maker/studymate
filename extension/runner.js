@@ -6,7 +6,7 @@
  let video=null,navigating=false,mediaBlocked="",jobs=new Map(),epochAtTask="",timer=null;
  const owned=new Set();let started=new WeakSet(),workSubmission=null;
  const log=text=>send({study:"course-log",epoch:session.epoch,message:text}).catch(()=>{});
- const alive=async (epoch,flag)=>{const current=await send({study:"course-state"});if(!current.running||current.epoch!==epoch||adapter.blocker())return false;session=current;return !flag||current[flag]};
+ const alive=async (epoch,flag)=>{const current=await send({study:"course-state"});if(!current.running||current.epoch!==epoch||adapter.blocker()||Object.values(current.frames||{}).some(f=>f.verification))return false;session=current;return !flag||current[flag]};
  function reset(){
   const retry=generation===session.epoch||generation===session.resumeFrom;
   generation=session.epoch;revision=session.revision||0;
@@ -22,7 +22,7 @@
   let box=q.row.querySelector('[data-study-result]');
   if(!box){box=document.createElement("div");box.dataset.studyResult="";box.attachShadow({mode:"open"});q.row.append(box)}
   const style=document.createElement("style"),copy=document.createElement("button"),body=document.createElement("div"),hint=document.createElement("div");
-  style.textContent=":host{all:initial;display:block;margin:12px 0}article{font:14px/1.65 system-ui;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;background:#eef8f5;color:#105950;border-left:3px solid;border-radius:8px}button{float:right;background:none;color:inherit;border:0;cursor:pointer}div+div{font-size:13px;margin-top:5px}@media(prefers-color-scheme:dark){article{background:#182827;color:#98e3d4}}";
+  style.textContent=":host{all:initial;display:block;margin:12px 0}article{font:14px/1.65 system-ui;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;background:#faf7ef;color:#704325;border-left:3px solid;border-radius:8px}button{float:right;background:none;color:inherit;border:0;cursor:pointer}div+div{font-size:13px;margin-top:5px}";
   const card=document.createElement("article");if(error){card.style.background="#fff2f3";card.style.color="#a02525"}
   copy.textContent="复制";copy.type="button";copy.onclick=()=>navigator.clipboard.writeText(text).then(()=>copy.textContent="已复制",()=>copy.textContent="复制失败");
   body.textContent=box.dataset.answer=text;box.dataset.reason=analysis;hint.textContent=analysis?"解题依据 · "+analysis:"";
@@ -41,6 +41,7 @@
   answerBusy=true;epochAtTask=epoch;phase="answering";message="正在解答第 "+q.number+" 题";
   jobs.set(q.signature,{state:"pending"});show(q,message);
   try{
+   if(q.images.length>4)throw Error("题图超过四张，请分批截图提问");
    if(q.encrypted)throw Error("检测到特殊字体，请使用截图提问");
    const [picture,...extraImages]=await Promise.all(q.images.slice(0,4).map(imageNode=>image({image:imageNode})));
    const task=crypto.randomUUID();
@@ -105,6 +106,13 @@
   try{next.click();setTimeout(()=>{navigating=false},16000)}
   catch{navigating=false;log("下一节按钮点击失败")}
  }
+ async function reserve(stage,work,epoch){
+  const identity=JSON.stringify([location.origin,location.pathname,["workId","workid","examId","id"].map(k=>new URL(location.href).searchParams.get(k)),work.map(q=>[q.number,q.stem])]);
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(identity));
+  const key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  const result=await send({study:"submission",epoch,key,stage});
+  return result.ok&&await alive(epoch,"submitWork");
+ }
  async function tick(){
   if(tickBusy)return;tickBusy=true;
   try{
@@ -112,7 +120,7 @@
    if(!session.running){stop();if(timer)clearInterval(timer);timer=null;return}
    if(!timer)timer=setInterval(tick,900);
    if(generation!==session.epoch||(session.revision||0)!==revision){if(generation!==session.epoch)stop();reset()}
-   const blocker=adapter.blocker();
+   const blocker=adapter.blocker()||Object.values(session.frames||{}).some(f=>f.verification&&Date.now()-f.at<5000)&&"等待页面验证";
    const questions=adapter.questions(),tasks=adapter.inspectTasks(questions);
    const popups=questions.filter(q=>q.popup);
    const media=[...document.querySelectorAll("video,audio")].filter(adapter.visible);
@@ -127,15 +135,15 @@
    const work=questions.filter(q=>!q.popup);
    const filledWork=work.length>0&&work.every(q=>jobs.get(q.signature)?.state==="done");
    let workMessage="";
-   if(!blocker&&!tasks.reason&&filledWork&&session.exam&&!adapter.workSubmitted()){
+   if(!blocker&&!tasks.reason&&session.frames?.[session.frameId]&&filledWork&&session.exam&&!adapter.workSubmitted()){
     if(!session.submitWork)workMessage="本页答案已填入，等待你核对并提交";
     else if(!workSubmission){
      const button=adapter.submitWork();
-     if(button&&await alive(session.epoch,"submitWork")){button.click();workSubmission={at:Date.now(),confirmed:false};log("已点击作业提交按钮")}
-     else workMessage="已填答，但未找到作业提交按钮";
+     if(button&&await reserve("submit",work,session.epoch)&&button.isConnected){button.click();workSubmission={at:Date.now(),confirmed:false};log("已点击作业提交按钮")}
+     else workMessage=button?"已拦截重复提交，请核对平台状态":"已填答，但未找到作业提交按钮";
     }else{
      const confirm=adapter.confirmWork();
-     if(confirm&&!workSubmission.confirmed&&await alive(session.epoch,"submitWork")){confirm.click();workSubmission.confirmed=true;log("已确认提交作业")}
+     if(confirm&&!workSubmission.confirmed&&await reserve("confirm",work,session.epoch)&&confirm.isConnected){confirm.click();workSubmission.confirmed=true;log("已确认提交作业")}
      workMessage=Date.now()-workSubmission.at>12000?"未确认提交结果，请检查页面提示":"等待平台确认作业提交结果";
     }
    }
@@ -153,7 +161,7 @@
    const required=adapter.requiredFrames();
    if(status==="idle"&&required.length)detail="等待课程框架";
    const report=await send({study:"frame-report",epoch:session.epoch,documentId,status,message:detail,
-   finishedFrames:tasks.finishedFrames,media:media.length,questions:questions.length,completed:questions.filter(q=>jobs.get(q.signature)?.state==="done").length,
+   verification:!!adapter.blocker(),todo:tasks.todo,hiddenFrames:tasks.hiddenFrames,finishedFrames:tasks.finishedFrames,media:media.length,questions:questions.length,completed:questions.filter(q=>jobs.get(q.signature)?.state==="done").length,
     reason:tasks.reason,results:questions.map(q=>{
       const job=jobs.get(q.signature);
       if(job)job.id=documentId+":"+q.number;
@@ -161,12 +169,14 @@
       return {number:q.number,id:documentId+":"+q.number,state:job?.state||"waiting",text:card?.dataset.answer||job?.message||"",analysis:card?.dataset.reason||""};
     }),last:window===top&&session.jump&&!adapter.nextChapter()?(document.querySelector("[data-study-last],#prevNextFocusNext.disabled")?"已达最后一节":"未找到下一节，请核对目录"):"",
     required,signature:JSON.stringify([location.href,players.map(v=>v.currentSrc||v.src),questions.map(q=>q.signature),required])});
+   if(report.inactive){stop();return}
+   if(Object.values(report.frames||{}).some(f=>f.verification))return;
    if(blocker||!report.running||report.epoch!==session.epoch)return;
    if(session.exam&&!answerBusy){
     const question=questions.find(q=>!jobs.has(q.signature));
     if(question){if(video&&!video.paused)video.pause();solve(question,session.epoch);return}
    }
-   if(!error&&!manual&&!popups.length&&!answerBusy)await play(players);
+   if(!report.skipMedia&&!error&&!manual&&!popups.length&&!answerBusy)await play(players);
    if(report.decision?.action==="next")await navigate(session.epoch);
   }catch(error){message="助手连接中断，请重新加载扩展或刷新页面"}
   finally{tickBusy=false}
@@ -183,7 +193,18 @@
  window.addEventListener("pagehide",stop);
  window.addEventListener("pagehide",()=>{clearInterval(timer);timer=null});
  window.addEventListener("pageshow",event=>{if(event.persisted)tick()});
- chrome.runtime.onMessage.addListener(m=>{
+ chrome.runtime.onMessage.addListener((m,s,respond)=>{
+  if(m.study==="diagnose-frame"){
+   const questions=adapter.questions(),tasks=adapter.inspectTasks(questions);
+   const counts={};
+   for(const q of questions)counts[q.type]=(counts[q.type]||0)+1;
+   respond({top:window===top,video:[...document.querySelectorAll("video")].filter(adapter.visible).length,
+    tasks:adapter.requiredFrames().length,hidden:tasks.hiddenFrames.length,finished:tasks.finishedFrames.length,
+    types:counts,missing:tasks.missingNumbers,popups:questions.filter(q=>q.popup).length,
+    images:questions.reduce((n,q)=>n+q.images.length,0),encrypted:questions.filter(q=>q.encrypted).length,
+    next:!!adapter.nextChapter(),blocked:!!adapter.blocker(),todo:tasks.todo.length,submit:!!adapter.submitWork(),submitted:adapter.workSubmitted()});
+   return;
+  }
   if(m.study==="locate"){adapter.questions().find(q=>q.number===m.number)?.row.scrollIntoView({block:"center"});return}
   if(m.study!=="wake")return;
   if(m.running===false){session.running=false;stop();if(timer)clearInterval(timer);timer=null}

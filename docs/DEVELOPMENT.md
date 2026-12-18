@@ -56,3 +56,7 @@
 9. 更新时提升版本并重新提交商店审核。
 
 普通用户免开发者模式安装、自动更新由商店分发实现。GitHub 的自动构建不等于商店自动发布。
+
+## 预览和商店候选包
+
+运行 python scripts/preview.py 生成独立 HTML 演示。运行 node tests/preview.cjs 在 Chromium 核对四套界面并生成 1280 × 800 演示截图。运行 python scripts/package.py --target=store 生成 dist/store 下的商店候选包，排除开发人员模式说明。预览版工作流不会提交商店。

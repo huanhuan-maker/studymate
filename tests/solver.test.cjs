@@ -45,3 +45,9 @@ test("truncated SSE is retried rather than treated as a complete answer",async()
  let count=0;const c=setup(async()=>{if(++count===1)return new Response('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n',{headers:{"Content-Type":"text/event-stream"}});return success()});
  const r=await c.solveExerciseWithMagpie(question);assert.equal(count,2);assert.equal(r.errNo,0);
 });
+
+test("literal hash stays within the original blank",async()=>{
+ const c=setup(async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({kind:"fill",answer:["C#","B"]})}}]})}));
+ const r=await c.solveExerciseWithMagpie({questionText:"请填空",questionType:"填空题",blankNum:2});
+ assert.equal(r.result.answer[0],"C#");assert.equal(r.result.answer.length,2);
+});

@@ -98,7 +98,8 @@
       editor.sync?.();
       editor.fireEvent?.("contentchange");
       field.dispatchEvent(new field.ownerDocument.defaultView.Event("input",{bubbles:true}));
-      reply(true,(field.innerText??field.textContent).trim()===data.text.trim());
+      const norm=s=>s.replace(/\r\n/g,"\n").replace(/[ \t]+/g," ").trim();
+      reply(true,norm(field.innerText??field.textContent)===norm(data.text));
     }catch{reply(true,false)}
   });
 

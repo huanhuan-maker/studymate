@@ -8,20 +8,17 @@
     <style>
       :host { position: fixed; z-index: 2147483000; inset: auto auto 62px 12px; font: 13px/1.4 system-ui, sans-serif; color: #172438; }
       :host([hidden]), [hidden] { display: none !important; }
-      button, select { padding: 5px 9px; border: 1px solid #aab9d4; border-radius: 6px; background: #fff; color: #173a93; font: inherit; }
-      button { cursor: pointer; }
-      button:disabled { cursor: default; opacity: .6; }
-      #open { background: #244db9; border-color: #244db9; color: #fff; }
-      #review { background: #f9fbff; padding: 10px; margin-top: 6px; border: 1px solid #adbad3; border-radius: 8px; max-width: min(310px, 92vw); }
-      .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 7px; }
-      #review-status { min-height: 18px; }
-      :focus-visible { outline: 2px solid #244db9; outline-offset: 2px; }
+      button{font:inherit;color:white;border:0;background:#ffffff15;border-radius:8px;padding:6px 9px;cursor:pointer}
+      button:hover,button[aria-pressed=true]{background:#297e73}button:disabled{opacity:.5}
+      #open,#review{background:rgba(16,22,22,.84);color:white;backdrop-filter:blur(12px);border:1px solid #ffffff20;border-radius:16px;box-shadow:0 6px 24px #0002;padding:8px 14px}
+      #review{max-width:min(320px,90vw);margin-top:6px;font-variant-numeric:tabular-nums}
+      .controls{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0}
     </style>
     <button id="open" type="button" aria-expanded="false" aria-controls="review">视频复习</button>
     <section id="review" aria-label="视频复习" hidden>
       <div class="controls">
         <button id="play" type="button">播放</button>
-        <label>倍速 <select id="rate"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
+        <button id="rate" title="切换倍速">1×</button>
       </div>
       <div class="controls">
         <button id="start" type="button">记起点</button>
@@ -54,7 +51,7 @@
 
   function sync() {
     play.textContent = player?.paused ? "继续播放" : "暂停";
-    rate.value = String(player?.playbackRate ?? 1);
+    rate.textContent=(player?.playbackRate??1)+"×";
     clip.disabled = from === null || to === null;
     clip.setAttribute("aria-pressed", String(loop === "clip"));
     whole.setAttribute("aria-pressed", String(loop === "whole"));
@@ -127,10 +124,10 @@
       status.textContent = "播放器暂时无法继续，请使用课程页的播放按钮。";
     }
   });
-  rate.addEventListener("change", () => {
+  rate.addEventListener("click", () => {
     if (!player) return;
     try {
-      player.playbackRate = Number(rate.value);
+      const speeds=[.75,1,1.25,1.5,1.75,2];player.playbackRate=speeds[(speeds.indexOf(player.playbackRate)+1)%speeds.length];
     } catch {
       sync();
       status.textContent = "播放器暂时不支持这个倍速。";

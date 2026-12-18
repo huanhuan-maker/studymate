@@ -3,10 +3,6 @@
 
   const page = globalThis.magpieQuestionContext;
   const maximumImages = 4;
-  const escape = (value) => String(value).replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[character]);
-
   async function encodeImage(file) {
     if (file.size > 16 * 1024 * 1024) throw new Error("每张图片需在 16 MB 以内。");
     const bitmap = await createImageBitmap(file);
@@ -59,7 +55,7 @@
         const item = drafts.get(button.dataset.magpieFill);
         resetOnNavigation();
         if (!item || !drafts.has(button.dataset.magpieFill)) return;
-        if (await page.applyDraft(item.question, item.answer)) {
+        if (item.question.token?await chrome.runtime.sendMessage({study:"apply-local",documentId:item.question.documentId,token:item.question.token,answer:item.answer}):await page.applyDraft(item.question, item.answer)) {
           button.disabled = true;
           button.textContent = `已填入第 ${item.number} 题`;
         } else notice("题目或已有答案发生变化，请重新生成草稿后填入。");
@@ -79,7 +75,7 @@
     }
 
     function connectButtons() {
-      const nextRoot = editor()?.getRootNode() ?? document.querySelector("#dx-sibebar-container")?.shadowRoot;
+      const nextRoot = editor()?.getRootNode();
       if (!nextRoot || nextRoot === root) return;
       root?.removeEventListener("click", copyDraft);
       root = nextRoot;
@@ -139,7 +135,7 @@
         const blob = await (await fetch(source)).blob();
         const previousCount = images.length;
         await addImages([blob]);
-        if (images.length > previousCount) await send(request);
+        if (images.length > previousCount) return await send(request);
       } catch {
         notice("截图数据无法读取，请重新截图或直接粘贴图片。");
       }
@@ -151,26 +147,19 @@
     }
 
     function renderDrafts(response, questions) {
-      const blocks = [];
-      const summary = [];
-      if (response.text) {
-        blocks.push(`<div style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(response.text)}</div>`);
-        summary.push(response.text);
+      const blocks=document.createDocumentFragment(),summary=[];
+      if(response.text){blocks.append(studyMarkdown(response.text));summary.push(response.text)}
+      for(const {number,answer} of response.drafts||[]){
+       const question=questions.get(number);if(!question)continue;
+       const id="draft-"+(++nextDraft);drafts.set(id,{number,answer,question});
+       const card=document.createElement("section");card.className="card";
+       for(const [tag,label,attr] of [["strong","第 "+number+" 题"],["div",answer],["button","复制","magpieDraft"],["button","填入此题","magpieFill"]]){
+        if(attr==="magpieFill"&&!(question.canFill||question.fields?.length||question.editor||question.options?.length))continue;
+        const n=document.createElement(tag);n.textContent=label;if(attr)n.dataset[attr]=id;card.append(n);
+       }
+       blocks.append(card);summary.push("第"+number+"题 "+answer)
       }
-      for (const { number, answer } of response.drafts ?? []) {
-        const question = questions.get(number);
-        if (!question) continue;
-        const id = `draft-${++nextDraft}`;
-        const title = `第 ${number} 题`;
-        drafts.set(id, { number, answer, question });
-        blocks.push(`<section style="margin-top:10px;padding:9px 10px;border:1px solid #dce4f1;border-radius:8px"><strong>${title}</strong><div style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(answer)}</div><button type="button" data-magpie-draft="${id}" style="margin-top:7px;padding:3px 8px;border:1px solid #bccae6;border-radius:5px;color:#1d45a8;background:#fff;cursor:pointer">复制${title}</button></section>`);
-        if (question.editor || question.options?.length) blocks.push(`<button type="button" data-magpie-fill="${id}" style="padding:4px 8px;margin:4px 0 8px">填入${title}</button>`);
-        summary.push(`${title}：${answer}`);
-      }
-      if (!blocks.length) return reply("模型没有返回可用的答案草稿。"), "";
-      connectButtons();
-      html(blocks.join(""));
-      return summary.join("\n\n");
+      connectButtons();html(blocks);return summary.join("\n");
     }
 
     async function send(value, tool = null) {
@@ -181,6 +170,16 @@
       const label = [tool?.task, request, attachments.length ? `[附图 ${attachments.length} 张]` : ""].filter(Boolean).join("\n");
       const parsed = tool ? {} : page.parseReference(request);
       const available = tool ? new Map() : page.collect();
+      if(parsed.numbers?.length||parsed.relative){
+        reading=true;state();
+        const duplicates=new Set();
+        for(const q of await chrome.runtime.sendMessage({study:"collect"}).catch(()=>[])||[]){
+          if(available.has(q.number))duplicates.add(q.number);
+          available.set(q.number,q);
+        }
+        for(const n of duplicates)available.delete(n);
+        reading=false;state();
+      }
       let numbers = parsed.numbers ?? [];
       if (!numbers.length && parsed.relative) {
         const focused = Array.from(available.values()).find(({ row }) => row === lastRow)?.number;
@@ -203,7 +202,7 @@
       numbers = numbers.filter((number) => available.has(number));
 
       const picked = new Map(numbers.map((number) => [number, available.get(number)]));
-      const questions = Array.from(picked.values(), ({ number, stem, options, answer, hasImages }) => ({ number, stem, options, answer, hasImages }));
+      const questions = Array.from(picked.values(), ({ number, stem, options, answer, values,hasImages }) => ({ number, stem, options, answer:values?.length?values.join("\n"):answer, hasImages }));
       const startedPage = currentPage;
       if (!tool) images = [];
       busy = true;
@@ -221,7 +220,7 @@
         let summary = response.text || "";
         if (response.drafts?.length) summary = renderDrafts(response, picked);
         else reply(summary || "模型没有返回可用的回复。");
-        if (summary) rememberTurn(request, summary);
+        if (summary){rememberTurn(request, summary);return true}
       } catch {
         if (!disposed && startedPage === location.href) {
           if (!tool) images = attachments;
@@ -233,21 +232,10 @@
       }
     }
 
-    function render(h, previews, running, loading) {
-      if (!previews.length && !running && !loading) return null;
-      return h("div", { style: { display: "flex", flexWrap: "wrap", flexBasis: "100%", gap: "6px", alignItems: "center", padding: "2px 8px 6px" } }, [
-        ...previews.map((source, index) => h("span", { style: { display: "inline-flex", alignItems: "center", gap: "2px" } }, [
-          h("img", { src: source, alt: `待发送图片 ${index + 1}`, style: { width: "35px", height: "35px", objectFit: "contain", border: "1px solid #d9e1ef", borderRadius: "4px" } }),
-          h("button", { type: "button", title: `移除图片 ${index + 1}`, "aria-label": `移除图片 ${index + 1}`, disabled: loading, onClick: () => { images.splice(index, 1); state(); } }, "×"),
-        ])),
-        running || loading ? h("span", { role: "status", style: { color: "#536382", fontSize: "12px" } }, loading ? "正在读取图片…" : "正在等待回复…") : null,
-      ]);
-    }
-
     document.addEventListener("focusin", rememberQuestion, true);
     document.addEventListener("click", rememberQuestion, true);
     return {
-      send, paste, capture, render,
+      send, paste, capture, remove(i){if(!busy&&!reading){images.splice(i,1);state()}},
       dispose() {
         disposed = true;
         document.removeEventListener("focusin", rememberQuestion, true);

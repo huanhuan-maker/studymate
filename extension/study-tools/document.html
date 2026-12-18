@@ -2,7 +2,7 @@
 <html lang="zh-CN"><meta charset="utf-8"><title>本地文档总结</title>
 <link rel="stylesheet" href="../api-settings/style.css">
 <body class="magpie-settings-page"><main>
-<nav><a href="../api-settings/index.html">← API 设置</a></nav>
+<nav><strong><img src="/icons/32.png" width="26">知伴 StudyMate</strong><small>工作空间</small><a href="/api-settings/index.html"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 6H21M3 17H21M7 3V9M16 14V20"/></svg>API 设置</a><a href="/study-tools/index.html"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 8V4H8M16 4H21V8M21 16V20H16M8 20H3V16M8 9H16V15H8Z"/></svg>截图搜题</a><a href="/study-tools/document.html" aria-current="page"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M5 3H14L19 8V21H5Z M9 12H15M9 16H15"/></svg>文档总结</a><a href="/study-tools/history.html"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 12A9 9 0 1 0 12 3A9 9 0 0 0 3 12M12 7V12L16 15"/></svg>聊天记录</a></nav><article>
 <form><h1>文档总结</h1>
 <p>浏览器在本机提取文字。点击发送后，预览框里的内容将交给你配置的 API。网关可能将请求转发给外部模型。</p>
 <input type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.csv">
@@ -11,4 +11,4 @@
 <label for="task">你的要求</label><input id="task" maxlength="1000" required value="请总结文档要点，列出值得复习的知识点。">
 <p id="status" role="status"></p><button class="magpie-primary">发送给已配置的 API</button>
 <div class="magpie-answer-text" aria-live="polite"></div></form>
-</main><script type="module" src="document.js"></script></body></html>
+</article></main><script type="module" src="document.js"></script></body></html>

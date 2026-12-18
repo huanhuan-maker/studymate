@@ -1,0 +1,109 @@
+
+:root, :host {
+  /* 品牌色：旗舰深青绿 + 暖金点缀（暖金仅作点睛，绝不大面积铺底） */
+  --brand-primary: #0E6B63;
+  --brand-primary-hover: #0B5851;
+  --brand-primary-grad: linear-gradient(180deg, #137C73 0%, #0C5E57 100%);
+  --brand-tint: rgba(14, 107, 99, 0.08);
+  --brand-tint-strong: rgba(14, 107, 99, 0.14);
+  --brand-ring: 0 0 0 3px rgba(14, 107, 99, 0.16);
+  --brand-gold: #E6A23C;
+  --brand-gold-glow: rgba(230, 162, 60, 0.24);
+
+  /* 分层中性表面（Canvas -> Surface -> Elevated -> Glass） */
+  --bg-canvas: #F5F7F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EDF1EF;
+  --bg-hover: rgba(15, 38, 34, 0.045);
+  --bg-glass: rgba(255, 255, 255, 0.84);
+
+  /* 文本层级（WCAG AA/AAA 对比度） */
+  --text-primary: #112220;
+  --text-secondary: #4D625E;
+  --text-tertiary: #7C908C;
+
+  /* 极细发丝线边框与内高光 */
+  --border-hairline: rgba(15, 38, 34, 0.08);
+  --border-strong: rgba(15, 38, 34, 0.15);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+
+  /* 语义状态色 */
+  --status-success: #147A52;
+  --status-success-bg: rgba(20, 122, 82, 0.09);
+  --status-warn: #B25E09;
+  --status-warn-bg: rgba(230, 145, 35, 0.11);
+  --status-danger: #C0293B;
+  --status-danger-bg: rgba(192, 41, 59, 0.09);
+
+  /* 多层环境阴影（通透、轻盈、无脏灰） */
+  --shadow-xs: 0 1px 2px rgba(14, 34, 30, 0.05);
+  --shadow-sm: 0 1px 2px rgba(14, 34, 30, 0.04), 0 4px 12px -2px rgba(14, 34, 30, 0.07);
+  --shadow-panel: -8px 0 32px -8px rgba(12, 32, 28, 0.12), 0 0 0 1px rgba(15, 38, 34, 0.07);
+  --shadow-float: 0 12px 36px -8px rgba(12, 32, 28, 0.18), 0 2px 8px -2px rgba(12, 32, 28, 0.08), 0 0 0 1px rgba(15, 38, 34, 0.08);
+
+  /* 圆角与动效物理曲线 */
+  --radius-panel: 16px;
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+
+  /* 排版体系 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root, :host {
+    --brand-primary: #2BB2A4;
+    --brand-primary-hover: #38C6B7;
+    --brand-primary-grad: linear-gradient(180deg, #27A89A 0%, #1D8D81 100%);
+    --brand-tint: rgba(43, 178, 164, 0.14);
+    --brand-tint-strong: rgba(43, 178, 164, 0.22);
+    --brand-ring: 0 0 0 3px rgba(43, 178, 164, 0.24);
+    --brand-gold: #F5B942;
+
+    --bg-canvas: #101515;
+    --bg-surface: #171E1E;
+    --bg-subtle: #1F2828;
+    --bg-hover: rgba(232, 244, 241, 0.06);
+    --bg-glass: rgba(20, 26, 26, 0.84);
+
+    --text-primary: #E9F1EF;
+    --text-secondary: #98ADA9;
+    --text-tertiary: #667B77;
+
+    --border-hairline: rgba(226, 242, 238, 0.09);
+    --border-strong: rgba(226, 242, 238, 0.16);
+    --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+    --status-success: #3CC48E;
+    --status-success-bg: rgba(60, 196, 142, 0.14);
+    --status-warn: #F3AA4E;
+    --status-warn-bg: rgba(243, 170, 78, 0.14);
+    --status-danger: #F26878;
+    --status-danger-bg: rgba(242, 104, 120, 0.14);
+
+    --shadow-panel: -10px 0 36px -6px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --shadow-float: 0 18px 44px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  }
+}
+
+:root,:host{color-scheme:light dark;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none;border-radius:8px;transition:background .18s,transform .12s}
+button:hover{background:var(--bg-hover)}
+button:active{transform:scale(.985)}
+button:disabled{opacity:.56;cursor:default}
+:focus-visible{outline:2px solid var(--brand-primary);outline-offset:2px}
+textarea{resize:none}
+.switch{display:block;width:34px;height:20px;padding:3px;background:var(--text-tertiary);border-radius:20px;flex:none}
+.switch:after{content:"";display:block;width:14px;height:14px;background:white;border-radius:100%;transition:transform .18s}
+.switch[aria-checked=true]{background:var(--brand-primary)}
+.switch[aria-checked=true]:after{transform:translateX(14px)}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}

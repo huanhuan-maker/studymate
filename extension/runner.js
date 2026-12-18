@@ -1,18 +1,18 @@
 /* One agent per frame. The worker coordinates completion across frame origins. */
 (()=>{
- const adapter=globalThis.StudyAdapter;if(!adapter)return;
+ const adapter=globalThis.StudyAdapter;if(!adapter||!StudyCourse.supported(location.href))return;
  const documentId=crypto.randomUUID(),send=m=>chrome.runtime.sendMessage(m);
  let session={running:false},generation="",revision=0,phase="idle",message="",tickBusy=false,answerBusy=false;
  let video=null,navigating=false,mediaBlocked="",jobs=new Map(),epochAtTask="",timer=null;
  const owned=new Set();let started=new WeakSet(),workSubmission=null;
  const log=text=>send({study:"course-log",epoch:session.epoch,message:text}).catch(()=>{});
- const alive=async epoch=>{const current=await send({study:"course-state"});return current.running&&current.epoch===epoch};
+ const alive=async (epoch,flag)=>{const current=await send({study:"course-state"});if(!current.running||current.epoch!==epoch||adapter.blocker())return false;session=current;return !flag||current[flag]};
  function reset(){
-  const retry=generation===session.epoch;
+  const retry=generation===session.epoch||generation===session.resumeFrom;
   generation=session.epoch;revision=session.revision||0;
-  if(retry){for(const [key,job] of jobs)if(["error","manual"].includes(job.state))jobs.delete(key)}
-  else{jobs.clear();started=new WeakSet()}
-  phase="idle";message="";mediaBlocked="";navigating=false;workSubmission=null;
+  if(retry){for(const [key,job] of jobs)if((["error","manual"].includes(job.state)&&(!session.retryTarget||session.retryTarget===job.id))||job.state==="pending"&&generation!==epochAtTask)jobs.delete(key)}
+  else{workSubmission=null;jobs.clear();started=new WeakSet()}
+  phase="idle";message="";mediaBlocked="";navigating=false;
  }
  function stop(){
   for(const player of owned){if(player.isConnected&&!player.paused)player.pause()}
@@ -20,8 +20,13 @@
  }
  function show(q,text,error=false,analysis=""){
   let box=q.row.querySelector('[data-study-result]');
-  if(!box){box=document.createElement("div");box.dataset.studyResult="";box.style.cssText="padding:10px;margin:10px 0;border:1px solid #c6ddd5;border-radius:8px;font:14px/1.7 system-ui;white-space:pre-wrap";q.row.append(box)}
-  box.style.color=error?"#a02525":"#195d4d";box.textContent=text+(analysis?"\n解题依据 "+analysis:"");
+  if(!box){box=document.createElement("div");box.dataset.studyResult="";box.attachShadow({mode:"open"});q.row.append(box)}
+  const style=document.createElement("style"),copy=document.createElement("button"),body=document.createElement("div"),hint=document.createElement("div");
+  style.textContent=":host{all:initial;display:block;margin:12px 0}article{font:14px/1.65 system-ui;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;background:#eef8f5;color:#105950;border-left:3px solid;border-radius:8px}button{float:right;background:none;color:inherit;border:0;cursor:pointer}div+div{font-size:13px;margin-top:5px}@media(prefers-color-scheme:dark){article{background:#182827;color:#98e3d4}}";
+  const card=document.createElement("article");if(error){card.style.background="#fff2f3";card.style.color="#a02525"}
+  copy.textContent="复制";copy.type="button";copy.onclick=()=>navigator.clipboard.writeText(text).then(()=>copy.textContent="已复制",()=>copy.textContent="复制失败");
+  body.textContent=box.dataset.answer=text;box.dataset.reason=analysis;hint.textContent=analysis?"解题依据 · "+analysis:"";
+  card.append(copy,body,hint);box.shadowRoot.replaceChildren(style,card);
  }
  async function image(q){
   if(!q.image)return "";
@@ -29,32 +34,36 @@
   const canvas=document.createElement("canvas"),ratio=Math.min(1,1600/q.image.naturalWidth);
   canvas.width=Math.round(q.image.naturalWidth*ratio);canvas.height=Math.round(q.image.naturalHeight*ratio);
   try{canvas.getContext("2d").drawImage(q.image,0,0,canvas.width,canvas.height);return canvas.toDataURL("image/png")}
-  catch{throw Error("当前题图无法读取，请粘贴截图到侧栏提问")}
+  catch{const r=await send({study:"fetch-image",url:q.image.currentSrc||q.image.src,epoch:session.epoch});if(!r?.data)throw Error("题图无法读取，请粘贴截图到侧栏提问");return r.data}
  }
  async function solve(q,epoch){
   if(answerBusy)return;
   answerBusy=true;epochAtTask=epoch;phase="answering";message="正在解答第 "+q.number+" 题";
   jobs.set(q.signature,{state:"pending"});show(q,message);
   try{
-   const picture=await image(q);
-   const response=await send({study:"solve",epoch,data:{questionText:q.stem,questionType:q.type,
+   if(q.encrypted)throw Error("检测到特殊字体，请使用截图提问");
+   const [picture,...extraImages]=await Promise.all(q.images.slice(0,4).map(imageNode=>image({image:imageNode})));
+   const task=crypto.randomUUID();
+   const observer=new MutationObserver(()=>{if(!q.row.isConnected){observer.disconnect();send({study:"cancel-solve",task}).catch(()=>{})}});
+   observer.observe(document.documentElement,{childList:true,subtree:true});
+   const response=await send({study:"solve",epoch,task,data:{extraImages,questionText:q.stem,questionType:q.type,
     options:q.options.map(adapter.text),blankNum:q.blankCount,index:q.number-1,questionFrom:q.popup?"video":"work",
-    ...(picture?{base64:picture,llmType:"img"}:{})}});
-   if(response.cancelled||!q.row.isConnected||!await alive(epoch))return;
+    ...(picture?{base64:picture,llmType:"img"}:{})}}).finally(()=>observer.disconnect());
+   if(response.cancelled||!q.row.isConnected||!await alive(epoch)){if(jobs.get(q.signature)?.state==="pending")jobs.delete(q.signature);return}
    if(response.errNo!==0)throw Error(response.errorMessage||"未收到可用答案");
    const answer=response.result;
    if(!session.fill){
-    show(q,"第"+q.number+"题 "+(Array.isArray(answer.answer)?answer.answer.join("；"):answer.answer),false,answer.analysis);
+    show(q,"第"+q.number+"题 "+(Array.isArray(answer.answer)?answer.answer.join("；"):typeof answer.answer==="boolean"?answer.answer?"正确":"错误":answer.answer),false,answer.analysis);
     jobs.set(q.signature,{state:"manual",message:"仅显示答案，请手动填答"});return;
    }
    const filled=await adapter.fill(q,answer);
    if(!filled.ok)throw Error(filled.message);
-   show(q,"第"+q.number+"题 "+(Array.isArray(answer.answer)?answer.answer.join("；"):answer.answer),false,answer.analysis);
+   show(q,"第"+q.number+"题 "+(Array.isArray(answer.answer)?answer.answer.join("；"):typeof answer.answer==="boolean"?answer.answer?"正确":"错误":answer.answer),false,answer.analysis);
    log("第"+q.number+"题已填答"+(answer.analysis?" · "+answer.analysis:""));
    if(q.popup){
     if(!session.submitQuiz){jobs.set(q.signature,{state:"manual",message:"弹题已填入，等待你确认"});return}
     if(!q.submit)throw Error("弹题已填入，但未识别确认按钮，请手动确认");
-    if(!await alive(epoch))return;
+    if(!await alive(epoch,"submitQuiz")){jobs.set(q.signature,{state:"manual",message:"请手动确认弹题"});return}
     q.submit.click();
     jobs.set(q.signature,{state:"submitted",at:Date.now()});
    }else jobs.set(q.signature,{state:"done"});
@@ -76,13 +85,13 @@
   const remoteQuiz=Object.entries(session.frames||{}).some(([id,f])=>["quiz","answering","blocked","error"].includes(f.status)&&Number(id)!==session.frameId);
   if(remoteQuiz){for(const player of owned)if(!player.paused)player.pause();return}
   const grant=await send({study:"media-claim",epoch:session.epoch});
-  if(!grant.accepted){for(const player of owned)if(!player.paused)player.pause();return}
+  if(!grant.accepted||!await alive(session.epoch)){for(const player of owned)if(!player.paused)player.pause();return}
   video=pending;owned.add(video);
-  video.playbackRate=session.rate;
+  video.playbackRate=session.rate;video.muted=session.mute;
   started.add(video);
   if(video.paused){
    try{await video.play();mediaBlocked=""}
-   catch{mediaBlocked="浏览器阻止自动播放，请先点击视频的播放按钮"}
+   catch{try{video.muted=true;await video.play();mediaBlocked=""}catch{mediaBlocked="请点击播放按钮"}}
   }else mediaBlocked="";
  }
  async function navigate(epoch){
@@ -91,7 +100,7 @@
   if(!next){message="本节完成，未找到下一节入口，请核对课程目录";return}
   const grant=await send({study:"navigate",epoch});
   if(!grant.accepted)return;
-  if(!await alive(epoch))return;
+  if(!await alive(epoch,"jump"))return;
   navigating=true;message="正在切换下一节";
   try{next.click();setTimeout(()=>{navigating=false},16000)}
   catch{navigating=false;log("下一节按钮点击失败")}
@@ -104,9 +113,10 @@
    if(!timer)timer=setInterval(tick,900);
    if(generation!==session.epoch||(session.revision||0)!==revision){if(generation!==session.epoch)stop();reset()}
    const blocker=adapter.blocker();
-   const questions=adapter.questions();
+   const questions=adapter.questions(),tasks=adapter.inspectTasks(questions);
    const popups=questions.filter(q=>q.popup);
-   const players=[...document.querySelectorAll("video,audio")].filter(adapter.visible);
+   const media=[...document.querySelectorAll("video,audio")].filter(adapter.visible);
+   const players=media.filter(n=>session.review||!adapter.completed(n)&&!session.frames?.[0]?.finishedFrames?.includes(location.href));
    for(const q of questions){
     const task=jobs.get(q.signature);
     if(task?.state==="submitted"&&Date.now()-task.at>10000)jobs.set(q.signature,{state:"error",message:"弹题提交后仍未关闭，请查看页面提示"});
@@ -117,15 +127,15 @@
    const work=questions.filter(q=>!q.popup);
    const filledWork=work.length>0&&work.every(q=>jobs.get(q.signature)?.state==="done");
    let workMessage="";
-   if(filledWork&&!adapter.workSubmitted()){
+   if(!blocker&&!tasks.reason&&filledWork&&session.exam&&!adapter.workSubmitted()){
     if(!session.submitWork)workMessage="本页答案已填入，等待你核对并提交";
     else if(!workSubmission){
      const button=adapter.submitWork();
-     if(button&&await alive(session.epoch)){button.click();workSubmission={at:Date.now(),confirmed:false};log("已点击作业提交按钮")}
+     if(button&&await alive(session.epoch,"submitWork")){button.click();workSubmission={at:Date.now(),confirmed:false};log("已点击作业提交按钮")}
      else workMessage="已填答，但未找到作业提交按钮";
     }else{
      const confirm=adapter.confirmWork();
-     if(confirm&&!workSubmission.confirmed&&await alive(session.epoch)){confirm.click();workSubmission.confirmed=true;log("已确认提交作业")}
+     if(confirm&&!workSubmission.confirmed&&await alive(session.epoch,"submitWork")){confirm.click();workSubmission.confirmed=true;log("已确认提交作业")}
      workMessage=Date.now()-workSubmission.at>12000?"未确认提交结果，请检查页面提示":"等待平台确认作业提交结果";
     }
    }
@@ -139,18 +149,24 @@
    else if(mediaBlocked){status="blocked";detail=mediaBlocked}
    else if(session.video&&players.some(v=>!v.ended)){status="playing";detail="视频播放中"}
    else if(session.exam&&questions.some(q=>!jobs.has(q.signature))){status="answering";detail="准备答题"}
-   else if(players.length||questions.length){status="ready";detail="本框架任务完成"}
+   else if(media.length||questions.length){status="ready";detail="本框架任务完成"}
    const required=adapter.requiredFrames();
    if(status==="idle"&&required.length)detail="等待课程框架";
    const report=await send({study:"frame-report",epoch:session.epoch,documentId,status,message:detail,
-   media:players.length,questions:questions.length,completed:questions.filter(q=>jobs.get(q.signature)?.state==="done").length,
+   finishedFrames:tasks.finishedFrames,media:media.length,questions:questions.length,completed:questions.filter(q=>jobs.get(q.signature)?.state==="done").length,
+    reason:tasks.reason,results:questions.map(q=>{
+      const job=jobs.get(q.signature);
+      if(job)job.id=documentId+":"+q.number;
+      const card=q.row.querySelector("[data-study-result]");
+      return {number:q.number,id:documentId+":"+q.number,state:job?.state||"waiting",text:card?.dataset.answer||job?.message||"",analysis:card?.dataset.reason||""};
+    }),last:window===top&&session.jump&&!adapter.nextChapter()?(document.querySelector("[data-study-last],#prevNextFocusNext.disabled")?"已达最后一节":"未找到下一节，请核对目录"):"",
     required,signature:JSON.stringify([location.href,players.map(v=>v.currentSrc||v.src),questions.map(q=>q.signature),required])});
-   if(blocker||error||manual)return;
+   if(blocker||!report.running||report.epoch!==session.epoch)return;
    if(session.exam&&!answerBusy){
     const question=questions.find(q=>!jobs.has(q.signature));
     if(question){if(video&&!video.paused)video.pause();solve(question,session.epoch);return}
    }
-   if(!popups.length&&!answerBusy)await play(players);
+   if(!error&&!manual&&!popups.length&&!answerBusy)await play(players);
    if(report.decision?.action==="next")await navigate(session.epoch);
   }catch(error){message="助手连接中断，请重新加载扩展或刷新页面"}
   finally{tickBusy=false}
@@ -168,6 +184,7 @@
  window.addEventListener("pagehide",()=>{clearInterval(timer);timer=null});
  window.addEventListener("pageshow",event=>{if(event.persisted)tick()});
  chrome.runtime.onMessage.addListener(m=>{
+  if(m.study==="locate"){adapter.questions().find(q=>q.number===m.number)?.row.scrollIntoView({block:"center"});return}
   if(m.study!=="wake")return;
   if(m.running===false){session.running=false;stop();if(timer)clearInterval(timer);timer=null}
   tick();

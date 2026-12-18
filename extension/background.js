@@ -13,15 +13,24 @@ async function control(m,s){
   if(m.running&&!StudyCourse.supported(s.url))return {error:"当前域名尚未适配课程托管"};
   const old=await read(id);controllers.get(id)?.abort();controllers.delete(id);
   const state=m.running?StudyCourse.create({...m,tabId:id},now,crypto.randomUUID()):
-   {...old,running:false,epoch:crypto.randomUUID(),frames:{},log:old?.log||[]};
+   {...old,running:false,stoppedEpoch:old?.epoch,epoch:crypto.randomUUID(),progress:null,decision:null,log:old?.log||[]};
+  state.page=s.url;
   StudyCourse.log(state,m.running?"启动 "+(m.mode||"course")+" 模式":"已停止所有框架任务",now);
   await write(id,state);
   chrome.tabs.sendMessage(id,{study:"wake",running:state.running}).catch(()=>{});
   return state;
  }
  const state=await read(id);if(!state)return {running:false,tabId:id,log:[],frames:{}};
+ if(m.study==="update-config"&&s.frameId===0&&state.running){
+  const prefs=StudyCourse.create(m,now,state.epoch);
+  for(const k of ["jump","submitQuiz","submitWork","rate","mute","review","fill"])state[k]=prefs[k];
+  StudyCourse.log(state,"更新策略 · 作业自动提交"+(state.submitWork?"已开启":"已关闭"),now);
+  await write(id,state);chrome.tabs.sendMessage(id,{study:"wake",running:true}).catch(()=>{});
+ }
  if(m.study==="retry"){
   if(s.frameId!==0)return {error:"请在主页面重试"};
+  if(!state.running&&state.page!==s.url)return {error:"页面已变化，请重新启动"};
+  state.resumeFrom=state.stoppedEpoch;state.retryTarget=m.target||null;state.running=true;
   state.revision=(state.revision||0)+1;state.settled=0;
   StudyCourse.log(state,"重新尝试未完成题目",now);await write(id,state);
   chrome.tabs.sendMessage(id,{study:"wake",running:state.running}).catch(()=>{});
@@ -37,7 +46,7 @@ async function control(m,s){
  }
  if(m.study==="frame-report"){
   const live=await chrome.webNavigation.getAllFrames({tabId:id});
-  state.expected=(live||[]).filter(f=>StudyCourse.supported(f.url));
+  state.expected=(live||[]).filter(f=>!f.errorOccurred&&StudyCourse.supported(f.url));
   const frame=state.expected.find(f=>f.frameId===s.frameId);
   if(!frame||frame.documentId!==s.documentId)return state;
   for(const [frameId,f] of Object.entries(state.frames)){
@@ -62,15 +71,41 @@ chrome.action.onClicked.addListener(async tab=>{
 });
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
  if(s.id!==chrome.runtime.id||!s.tab)return;
- if(["course","course-state","frame-report","navigate","course-log","retry","media-claim"].includes(m.study)){
+ if(["course","course-state","frame-report","navigate","course-log","retry","media-claim","update-config"].includes(m.study)){
   serial(s.tab.id,()=>control(m,s)).then(reply,e=>reply({error:String(e.message)}));return true;
+ }
+ const id=s.tab.id;
+ if(m.study==="cancel-solve"&&controllers.get(id)?.task===m.task){controllers.get(id)?.abort();return}
+ if(s.frameId===0&&m.study==="api-status"){
+  magpieApiSettings.read().then(c=>reply({model:c.model,saved:c.saved!==false}));return true;
+ }
+ if(s.frameId===0&&m.study==="collect"){
+  chrome.webNavigation.getAllFrames({tabId:id}).then(frames=>Promise.all(frames.filter(f=>f.frameId&&StudyCourse.supported(f.url)).map(async f=>{
+   const items=await chrome.tabs.sendMessage(id,{study:"collect-local"},{documentId:f.documentId}).catch(()=>[]);
+   return (items||[]).map(q=>({...q,documentId:f.documentId}));
+  }))).then(groups=>reply(groups.flat()),()=>reply([]));return true;
+ }
+ if(s.frameId===0&&["apply-local","locate"].includes(m.study)){
+  chrome.tabs.sendMessage(id,m,{documentId:m.documentId}).then(reply,()=>reply(false));return true;
+ }
+ if(m.study==="fetch-image"&&StudyCourse.supported(s.url)&&s.tab.active){
+  loadImage(m.url,id,m.epoch).then(data=>reply({data}),()=>reply({error:"题图无法读取，请粘贴截图"}));return true;
  }
  if(m.study==="solve"){
   const id=s.tab.id;
   const task=(jobs.get(id)||Promise.resolve()).catch(()=>{}).then(async()=>{
    if(m.epoch){const state=await read(id);if(!state?.running||state.epoch!==m.epoch)return {cancelled:true}}
    const abort=new AbortController();if(m.epoch)controllers.set(id,abort);
-   const result=await solveExerciseWithMagpie(m.data,"exercise",abort.signal);
+   abort.task=m.task;
+   const progress=value=>serial(id,async()=>{
+    const state=await read(id);
+    if(!state?.running||state.epoch!==m.epoch)return;
+    state.progress=value?{...value,number:m.data.index+1}:null;
+    await write(id,state);
+    chrome.tabs.sendMessage(id,{study:"progress"},{frameId:0}).catch(()=>{});
+   });
+   const result=await solveExerciseWithMagpie(m.data,"exercise",abort.signal,progress).finally(()=>progress(null));
+   if(abort.signal.aborted)return {cancelled:true};
    if(controllers.get(id)===abort)controllers.delete(id);
    if(m.epoch){const current=await read(id);if(!current?.running||current.epoch!==m.epoch)return {cancelled:true}}
    return result;
@@ -86,7 +121,7 @@ chrome.tabs.onUpdated.addListener((id,change)=>{
  if(!change.url)return;
  serial(id,async()=>{
   const state=await read(id);if(!state?.running)return;
-  controllers.get(id)?.abort();state.frames={};state.settled=0;state.navigation=null;state.epoch=crypto.randomUUID();
+  controllers.get(id)?.abort();state.frames={};state.page=change.url;state.progress=null;state.settled=0;state.navigation=null;state.epoch=crypto.randomUUID();
   if(!StudyCourse.supported(change.url)){state.running=false;StudyCourse.log(state,"离开课程网站，已停止",Date.now())}
   else StudyCourse.log(state,"章节页面已变化，重新识别任务",Date.now());
   await write(id,state);
@@ -100,3 +135,18 @@ chrome.webNavigation.onCommitted.addListener(details=>{
   delete state.frames[details.frameId];state.settled=0;state.navigation=null;await write(details.tabId,state);
  });
 });
+
+async function loadImage(src,id,epoch){
+ const url=new URL(src),state=await read(id);
+ if(!state?.running||state.epoch!==epoch||url.protocol!=="https:"||(!StudyCourse.supported(src)&&!/(^|\.)chaoxing\.com$|(^|\.)chaoxing\.cn$|(^|\.)ananas\.chaoxing\.com$/.test(url.hostname)))throw Error();
+ const response=await fetch(url,{credentials:"omit",redirect:"error",signal:AbortSignal.timeout(12000)});
+ const mime=response.headers.get("content-type")?.split(";")[0];
+ if(!response.ok||!/^image\/(png|jpeg|gif|webp)$/i.test(mime))throw Error();
+ const reader=response.body.getReader();let size=0,bytes="";
+ while(true){
+  const {value,done}=await reader.read();if(done)break;
+  if((size+=value.length)>10485760){await reader.cancel();throw Error()}
+  for(let i=0;i<value.length;i+=8192)bytes+=String.fromCharCode(...value.subarray(i,i+8192));
+ }
+ return "data:"+mime+";base64,"+btoa(bytes);
+}

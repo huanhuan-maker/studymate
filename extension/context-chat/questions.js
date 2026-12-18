@@ -2,7 +2,7 @@
   "use strict";
 
   const questionSelector = ".questionLi";
-  const assignmentPath = /^\/(?:mooc-ans\/mooc2\/work\/(?:dowork|view)|exam-ans\/(?:mooc2\/exam\/preview|exam\/test\/reVersionTestStartNew))(?:\/|$)/;
+  const assignmentPath = /^\/(?:work\/doHomeWorkNew|mooc-ans\/mooc2\/work\/(?:dowork|view)|exam-ans\/(?:mooc2\/exam\/preview|exam\/test\/reVersionTestStartNew))(?:\/|$)/;
   const numberPrefix = /^\s*(?:第\s*)?(\d{1,4})\s*(?:题|[.．、:：)）]|(?=[(（]))\s*/;
   const referenceSeparator = /(?:\s*[,，、及和与跟/\-–—~～到至]\s*|\s+)/;
   const rewrite = /重写|重新.{0,4}(?:写|回答|作答|做|答)|改写|改.{0,4}答案|改(?:这|那|第)|重答|重做|润色|修改|替换|写一遍|再答|再写|帮我.{0,4}(?:改|写|答)/;
@@ -57,7 +57,9 @@
       const selection = optionNodes.map(node => globalThis.StudyAdapter?.selected(node) ? "1" : "0").join("");
       const type = text(heading?.querySelector(".colorShallow")) || /^\s*[(（]([^）)]+题)[）)]/.exec(stem)?.[1] || "";
       const editor = options.length ? null : findEditor(row);
-      questions.set(number, { number, row, stem, options, selection, type, editor, answer: answerValue(editor), hasImages: !!heading?.querySelector("img") });
+      const fields=options.length?[]:globalThis.StudyAdapter?.fieldsOf(row)||[];
+      const values=fields.map(n=>n.value??text(n));
+      questions.set(number, { number, fields,values,row, stem, options, selection, type, editor, answer: answerValue(editor), hasImages: !!heading?.querySelector("img") });
     }
     for (const number of duplicates) questions.delete(number);
     return questions;
@@ -150,6 +152,11 @@
     if (!current || current.row !== original.row || current.stem !== original.stem ||
         current.editor !== original.editor || current.answer !== original.answer ||
         current.selection !== original.selection || current.options.join("\n") !== original.options.join("\n")) return false;
+    if(current.fields.length){
+      if(current.fields.some((f,i)=>f!==original.fields[i])||JSON.stringify(current.values)!==JSON.stringify(original.values))return false;
+      const q=StudyAdapter.questions().find(q=>q.row===current.row);
+      return !!q&&(await StudyAdapter.fill(q,{answer:q.type==="填空题"?draft.split("\n"):draft})).ok;
+    }
     if (current.options.length && globalThis.StudyAdapter) {
       if (!/^(?:[A-Z](?:[\s,，、+]*[A-Z])*|正确|错误|对|错|true|false)$/i.test(draft.trim())) return false;
       const question=StudyAdapter.questions().find(q=>q.row===current.row);
@@ -177,5 +184,22 @@
     status.textContent = `此题未完成：${message}`;
   }
 
+  const snapshots=new Map();
+  globalThis.chrome?.runtime?.onMessage.addListener((m,s,reply)=>{
+    if(m.study==="collect-local"){
+      const items=[];
+      for(const q of collect().values()){
+        const token=crypto.randomUUID();snapshots.set(token,q);
+        if(snapshots.size>500)snapshots.delete(snapshots.keys().next().value);
+        const {row,fields,editor,...data}=q;
+        items.push({...data,token,canFill:!!(fields.length||editor||q.options.length)});
+      }
+      reply(items);
+    }
+    if(m.study==="apply-local"){
+      const q=snapshots.get(m.token);if(!q){reply(false);return}
+      applyDraft(q,m.answer).then(reply,()=>reply(false));return true;
+    }
+  });
   globalThis.magpieQuestionContext = { questionSelector, isSupported, collect, parseReference, suggestNumber, insertText, applyDraft, showSolveFailure };
 })();

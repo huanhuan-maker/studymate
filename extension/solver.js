@@ -86,7 +86,7 @@
     }
     if (kind === "fill" && Array.isArray(answer)) {
       const blanks = answer.map(safeAnswer);
-      if (!blanks.length || blanks.some((blank) => !blank || blank.includes("#")) ||
+      if (!blanks.length || blanks.some((blank) => !blank) ||
           (question.blankCount && blanks.length !== question.blankCount)) return null;
       return { option: blanks.join("#"), answer: blanks };
     }
@@ -142,13 +142,14 @@
     return content;
   }
 
-  async function requestChat(config, messages, signal) {
+  async function requestChat(config, messages, signal, onProgress) {
     const headers = { "Content-Type": "application/json" };
     if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
     const timeout = (config.timeoutSeconds || 90) * 1000;
     const attempts = (config.retries ?? 1) + 1;
     for (let attempt = 0; attempt < attempts; attempt++) {
       signal?.throwIfAborted();
+      onProgress?.({attempt:attempt+1,attempts,started:Date.now(),timeout:timeout/1000});
       const keepAlive=typeof chrome?.runtime?.getPlatformInfo==="function"
         ? setInterval(()=>chrome.runtime.getPlatformInfo().catch(()=>{}),20000) : null;
       try {
@@ -173,6 +174,7 @@
           throw error;
         }
         await new Promise((resolve, reject) => {
+          onProgress?.({attempt:attempt+1,attempts,backoff:true,reason:error.name==="TimeoutError"?"超时":"连接异常"});
           const abort = () => { clearTimeout(timer); reject(signal.reason); };
           const timer = setTimeout(() => { signal?.removeEventListener("abort",abort); resolve(); },1000*(attempt+1));
           signal?.addEventListener("abort",abort,{once:true});
@@ -189,7 +191,7 @@
 
   globalThis.magpieChatService = { requestChat, describeChatError, getQuestionImage };
 
-  globalThis.solveExerciseWithMagpie = async (payload, usageKind = "exercise", signal) => {
+  globalThis.solveExerciseWithMagpie = async (payload, usageKind = "exercise", signal, onProgress) => {
     const result = {
       index: payload?.index ?? 0,
       questionType: payload?.questionType,
@@ -228,13 +230,13 @@
 
     const text = `请解答以下题目。\n${JSON.stringify(question)}`;
     const content = image
-      ? [{ type: "text", text }, { type: "image_url", image_url: { url: image } }]
+      ? [{ type: "text", text }, ...[image,...(payload.extraImages||[]).slice(0,3).map(getQuestionImage).filter(Boolean)].map(url=>({type:"image_url",image_url:{url}}))]
       : text;
     const counting = settings.recordRequest(usageKind).catch(() => {
       console.warn("[解题助手 API] 无法记录本次请求用量");
     });
     try {
-      const message = await requestChat(config, [{ role: "system", content: systemPrompt }, { role: "user", content }], signal);
+      const message = await requestChat(config, [{ role: "system", content: systemPrompt }, { role: "user", content }], signal, onProgress);
       const json = message.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
       const reply = JSON.parse(json);
       const answer = formatAnswer(reply, question, options);

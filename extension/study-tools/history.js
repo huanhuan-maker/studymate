@@ -6,7 +6,7 @@ async function show() {
   if (!items.length) list.textContent = "还没有本地记录";
   for (const item of items) {
     const row = document.createElement("details");
-    row.style.cssText = "background:white;border-radius:10px;padding:16px;margin-top:12px;overflow-wrap:anywhere";
+    row.style.cssText = "background:var(--bg-surface);border-radius:10px;padding:16px;margin-top:12px;overflow-wrap:anywhere";
     const title = document.createElement("summary");
     title.style.cursor = "pointer";
     title.textContent = new Date(item.time).toLocaleString() + " · " + item.question.slice(0,60);

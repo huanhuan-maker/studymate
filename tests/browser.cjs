@@ -3,11 +3,13 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
 const origin="https://course.chaoxing.com",media="https://media.chaoxing.com";
 const executablePath=process.env.STUDYMATE_BROWSER;
 const failures=[],passed=[];
+async function setSwitch(n,v){if(await n.getAttribute("aria-checked")!==String(v))await n.click()}
 async function run(){
  const ext=path.resolve("extension");
  const context=await chromium.launchPersistentContext("",{headless:true,...(executablePath?{executablePath}:{channel:"chromium"}),
   args:["--disable-extensions-except="+ext,"--load-extension="+ext,"--autoplay-policy=no-user-gesture-required"],
   viewport:{width:1280,height:900}});
+ context.setDefaultTimeout(7000);
  try{
   const worker=context.serviceWorkers().find(w=>w.url().endsWith("/background.js"))||await context.waitForEvent("serviceworker");
   // Fixed original VP9 media avoids platform-dependent MediaRecorder output.
@@ -17,12 +19,18 @@ async function run(){
    globalThis.requests=0;globalThis.delay=0;globalThis.failuresLeft=0;
    const original=fetch;
    globalThis.fetch=async(url,opts)=>{
+    if(String(url)==="https://media.chaoxing.com/item.png"){globalThis.proxyCalls=(globalThis.proxyCalls||0)+1;return new Response(new Uint8Array(30),{headers:{"content-type":"image/png"}})}
     if(!String(url).includes("/chat/completions"))return original(url,opts);
     requests++;
     if(delay)await new Promise(r=>setTimeout(r,delay));
     if(failuresLeft-->0)return new Response("",{status:503});
     const body=JSON.parse(opts.body),content=body.messages.at(-1).content;
     const text=typeof content==="string"?content:content[0].text;
+    globalThis.imageCount=Array.isArray(content)?content.length-1:0;
+    if(text==="模拟失败")return new Response("",{status:401});
+    if(text==="尝试 Markdown")return new Response(JSON.stringify({choices:[{message:{content:"**重点**\n```js\n<test>\n```"}}]}));
+    if(text.includes("正文含有"))return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({kind:"text",answer:"C# 示例",analysis:"测试依据"})}}]}));
+    if(text.includes("临时失败")&&!globalThis.didFail){globalThis.didFail=true;return new Response("",{status:401})}
     let referred;try{const parsed=JSON.parse(text);if(parsed.questions?.length)referred=parsed.questions}catch{}
     const choice=referred?{text:"第二个选项符合条件。",drafts:referred.map(q=>({number:q.number,answer:"B"}))}:text.includes("单选")?{kind:"choice",answer:["B"],analysis:"根据题目条件，第二个选项符合要求。"}:
      text.includes("多选")?{kind:"choice",answer:["A","C"],analysis:"第一和第三项均满足条件。"}:text.includes("填空")?{kind:"fill",answer:["第一空","第二空"],analysis:"分别填写对应概念。"}:
@@ -36,6 +44,7 @@ async function run(){
     url.searchParams.set("session","rotated");
     return route.fulfill({contentType:"text/html",body:"<script>location.replace("+JSON.stringify(url.href)+")</script>"});
    }
+   if(url.pathname==="/item.png")return route.fulfill({contentType:"image/png",body:fs.readFileSync(path.join(ext,"icons/32.png"))});
    if(url.pathname.endsWith("clip.webm"))return route.fulfill({contentType:"video/webm",body:clip});
    const quiz=`<section class="ans-videoquiz"><h3 class="ans-videoquiz-title">1. (判断题) 此定义是否成立</h3><ul class="ans-videoquiz-opt"><li onclick="this.querySelector('input').checked=true"><input type="radio" name="q">A. 错</li><li onclick="this.querySelector('input').checked=true"><input type="radio" name="q">B. 对</li></ul><button class="ans-videoquiz-submit" onclick="if(this.parentNode.querySelectorAll('input')[1].checked){document.body.dataset.quizDone='yes';this.parentNode.remove()}">确定</button></section>`;
    let html="";
@@ -46,6 +55,8 @@ async function run(){
     `<h1>第一章</h1><iframe id="iframe" style="width:600px;height:500px" src="${media}/video/lesson?chapter=1"></iframe><a data-study-next href="${origin}/course?chapter=2">下一节</a>`:
     `<h1>第二章</h1><video width="350" height="220" src="${media}/clip.webm"></video>`;
    else if(url.pathname==="/blocked")html=`<div data-study-blocker>验证中</div><video width="350" height="220" src="${media}/clip.webm"></video><a data-study-next href="${origin}/unexpected">下一节</a>`;
+   else if(url.pathname==="/cross-image")html='<section data-study-question><h3 data-study-stem><img src="'+media+'/item.png"></h3><input type="text"></section>';
+   else if(url.pathname==="/nested")html='<iframe src="'+media+'/mooc-ans/mooc2/work/dowork"></iframe>';
    else if(url.pathname==="/blanks")html='<section data-study-question><h3 data-study-stem>1. (填空题) 请填入两个概念</h3><input type="text"><input type="text"></section>';
    else if(url.pathname==="/multi")html='<section data-study-question><h3 data-study-stem>1. (多选题) 选择符合条件的项目</h3>'+["A","B","C"].map((letter,i)=>'<div data-study-option onclick="const n=this.querySelector(\'input\');n.checked=!n.checked"><input type="checkbox" '+(i<2?'checked':'')+'>'+letter+'. 项目</div>').join("")+'</section>';
    else if(url.pathname.endsWith("/dowork")&&url.searchParams.has("rich"))html=`<section class="questionLi" data-study-question><h3 data-study-stem>1. (简答题) 写出成立条件</h3><textarea id="saved" hidden></textarea><iframe style="width:500px;height:150px" srcdoc="<body></body>" onload="this.contentDocument.body.contentEditable=true;window.UE={instants:{ed:{body:this.contentDocument.body,setContent(html){this.body.innerHTML=html},sync(){document.querySelector('#saved').value=this.body.innerText},fireEvent(){}}}}"></iframe></section>`;
@@ -60,8 +71,9 @@ async function run(){
    const tab=(await chrome.tabs.query({})).find(t=>t.url===url);
    return (await chrome.storage.session.get("course:"+tab.id))["course:"+tab.id];
   },p.url());
-  const open=async p=>{
+  const open=async (p,course=true)=>{
    await worker.evaluate(async url=>{const tab=(await chrome.tabs.query({})).find(t=>t.url===url);await chrome.tabs.sendMessage(tab.id,{study:"toggle"},{frameId:0})},p.url());
+   if(course){await p.locator("#studymate #manage").click();await p.locator("#studymate #strategy summary").click()}
   };
   async function check(name,fn){
    if(process.env.STUDYMATE_TEST&&!name.includes(process.env.STUDYMATE_TEST))return;
@@ -74,7 +86,7 @@ async function run(){
   }
   await check("cross-origin video quiz, correct judgment selection, resume and next chapter",async()=>{
    await page.goto(origin+"/course?chapter=1");await open(page);
-   const root=page.locator("#studymate");await root.locator("#jump").check();await root.locator("#course").click();
+   const root=page.locator("#studymate");await setSwitch(root.locator("#jump"),true);await root.locator("#course").click();
    await page.waitForURL("**/course?chapter=2",{timeout:22000});
    await page.waitForFunction(()=>document.querySelector("video")?.ended,{timeout:10000});
    const s=await state(page);
@@ -92,7 +104,7 @@ async function run(){
    await worker.evaluate(()=>{delay=0});
   });
   await check("verification dialog blocks playback and chapter navigation",async()=>{
-   await page.goto(origin+"/blocked");await open(page);await page.locator("#studymate #jump").check();await page.locator("#studymate #course").click();
+   await page.goto(origin+"/blocked");await open(page);await setSwitch(page.locator("#studymate #jump"),true);await page.locator("#studymate #course").click();
    await page.waitForTimeout(4500);assert.equal(page.url(),origin+"/blocked");
    assert.equal(await page.locator("video").evaluate(v=>v.paused),true);
    assert.match((await state(page)).decision.message,/验证/);
@@ -101,11 +113,12 @@ async function run(){
   await check("503 retry yields an answer and concise explanation",async()=>{
    await worker.evaluate(()=>{failuresLeft=1;requests=0});
    await page.goto(origin+"/question");await open(page);await page.locator("#studymate #quiz").click();
+   await page.locator("#course-status").filter({hasText:"准备重试"}).waitFor();
    await page.locator('[data-study-question] input').nth(1).waitFor();
    await page.waitForFunction(()=>document.querySelectorAll('[data-study-question] input')[1].checked,{timeout:12000});
    assert.equal(await worker.evaluate(()=>requests),2);
-   await page.waitForFunction(()=>document.querySelector("[data-study-result]")?.innerText.includes("解题依据"));
-   assert.match(await page.locator("[data-study-result]").innerText(),/解题依据/);
+   await page.waitForFunction(()=>document.querySelector("[data-study-result]")?.shadowRoot.textContent.includes("解题依据"));
+   assert.match(await page.locator("[data-study-result] article").innerText(),/解题依据/);
    await page.locator("#studymate #stop").click();
   });
   await check("settings save custom timeout and retry without losing model",async()=>{
@@ -143,7 +156,7 @@ async function run(){
   });
   await check("manual video quiz confirmation pauses, then resumes across chapters",async()=>{
    await page.goto(origin+"/course?chapter=1");await open(page);
-   const root=page.locator("#studymate");await root.locator("#submitQuiz").uncheck();await root.locator("#jump").check();await root.locator("#course").click();
+   const root=page.locator("#studymate");await setSwitch(root.locator("#submitQuiz"),false);await setSwitch(root.locator("#jump"),true);await root.locator("#course").click();
    const frame=page.frames().find(f=>f.url().startsWith(media+"/video/lesson"));
    await frame.waitForFunction(()=>document.querySelectorAll(".ans-videoquiz input")[1]?.checked,{timeout:12000});
    await page.waitForTimeout(500);assert.equal(await frame.locator("video").evaluate(v=>v.paused),true);assert.equal(page.url(),origin+"/course?chapter=1");
@@ -152,7 +165,7 @@ async function run(){
   });
   await check("question-number chat generates and fills a choice draft",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork");await open(page);
-   const root=page.locator("#studymate");await root.locator("textarea").fill("重新回答第1题");await root.locator("#send").click();
+   await page.locator("#talk").click();const root=page.locator("#studymate");await root.locator("textarea").fill("重新回答第1题");await root.locator("#send").click();
    await root.locator("[data-magpie-fill]").click();
    await page.waitForFunction(()=>document.querySelectorAll(".answerBg input")[1].checked);
    await root.getByText("已填入第 1 题",{exact:true}).waitFor();
@@ -179,16 +192,99 @@ async function run(){
   });
   await check("work submission waits by default and submits only when explicitly enabled",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=1");await open(page);
-   const root=page.locator("#studymate");await root.locator("#submitWork").uncheck();await root.locator("#quiz").click();
+   const root=page.locator("#studymate");await setSwitch(root.locator("#submitWork"),false);await root.locator("#quiz").click();
    await page.waitForFunction(()=>document.querySelectorAll(".answerBg input")[1].checked);await page.waitForTimeout(1200);
    assert.equal(await page.evaluate(()=>window.submissionCount||0),0);await root.locator("#stop").click();
-   await root.locator("#submitWork").check();await root.locator("#quiz").click();
+   await setSwitch(root.locator("#submitWork"),true);await root.locator("#quiz").click();
    await page.locator("[data-study-submitted]").waitFor();
    assert.equal(await page.evaluate(()=>window.submissionCount),1);assert.equal(await page.evaluate(()=>window.confirmationCount),1);
    await root.locator("#stop").click();
   });
   fs.mkdirSync("test-results",{recursive:true});
-  await page.screenshot({path:"test-results/sidebar.png"});
+  if(!process.env.STUDYMATE_TEST)await page.screenshot({path:"test-results/sidebar.png"});
+  await check("nested chapter draft routes to the original frame",async()=>{
+    await page.goto(origin+"/nested");await open(page,false);
+    await page.locator("#studymate textarea").fill("重答第1题");await page.locator("#send").click();
+    await page.locator("[data-magpie-fill]").click();
+    await page.frames()[1].waitForFunction(()=>document.querySelectorAll("input")[1].checked);
+  });
+  await check("disabling submission while running and stopping use acknowledged state",async()=>{
+    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=2");await open(page);
+    await setSwitch(page.locator("#submitWork"),true);
+    await worker.evaluate(()=>{delay=900});await page.locator("#quiz").click();
+    await setSwitch(page.locator("#submitWork"),false);
+    await page.waitForTimeout(150);
+    assert.equal((await state(page)).submitWork,false,"toggle must update worker");
+    await page.waitForFunction(()=>document.querySelectorAll(".answerBg input")[1].checked);
+    await page.waitForTimeout(1250);assert.equal(await page.evaluate(()=>window.submissionCount||0),0);
+    await page.locator("#stop").click();await page.locator("#stop").waitFor({state:"hidden"});
+    assert.equal(await page.locator("#course-status").innerText(),"已停止");
+    assert.equal(await page.locator("#mini").isVisible(),false);await worker.evaluate(()=>{delay=0});
+  });
+  await check("workbench screenshots, 320px layout, dock and IME",async()=>{
+    await page.goto(origin+"/question");await open(page,false);
+    const panel=page.locator("#studymate aside");
+    await page.waitForTimeout(350);await panel.screenshot({path:"test-results/chat.png"});
+    await page.locator("#min").click();assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).marginRight),"0px");
+    await page.locator("#pill").click();
+    for(const width of [420,360,320]){
+     await page.setViewportSize({width,height:600});
+     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+     for(const css of ["textarea","#send"]){
+      const box=await panel.locator(css).boundingBox();assert.ok(box.y+box.height<=600&&box.x+box.width<=width);
+     }
+    }
+    await page.emulateMedia({colorScheme:"dark"});await page.waitForTimeout(300);await panel.screenshot({path:"test-results/compact-dark.png"});
+    await panel.locator("textarea").fill("中文输入中");await panel.locator("textarea").dispatchEvent("keydown",{key:"Enter",isComposing:true});
+    assert.equal(await panel.locator(".message").count(),0);
+    await page.emulateMedia({colorScheme:"light"});await page.setViewportSize({width:1280,height:900});
+    const settings=await context.newPage();await settings.goto(worker.url().replace("background.js","api-settings/index.html"));
+    await settings.waitForFunction(()=>!document.querySelector("#save-settings").disabled);
+    await settings.screenshot({path:"test-results/settings.png",fullPage:true});await settings.close();
+  });
+  await check("pasted images, failed draft recovery and safe markdown",async()=>{
+    await page.goto(origin+"/question");await open(page,false);
+    const input=page.locator("#studymate textarea");
+    await input.evaluate(async el=>{
+      const canvas=document.createElement("canvas"),data=new DataTransfer();
+      for(let i=0;i<2;i++)data.items.add(new File([await new Promise(r=>canvas.toBlob(r))],i+".png",{type:"image/png"}));
+      el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true}));
+    });
+    await page.locator("#images button").first().click();
+    assert.equal(await page.locator("#images img").count(),1);
+    await input.fill("模拟失败");await page.locator("#send").click();
+    await page.locator("#images img").waitFor();
+    assert.equal(await input.inputValue(),"模拟失败");assert.equal(await worker.evaluate(()=>imageCount),1);
+    await input.fill("尝试 Markdown");await page.locator("#send").click();
+    assert.equal(await page.locator("#messages pre code").innerText(),"<test>\n");
+    assert.equal(await page.locator("#messages strong").innerText(),"重点");
+  });
+  await check("retry after stop keeps completed questions and literal hashes",async()=>{
+   await page.goto(origin+"/sample");
+   await page.evaluate(()=>{document.body.innerHTML='<section data-study-question><h3>40. (简答题) 正文含有【填空题】</h3><textarea></textarea></section><section data-study-question><h3>41. (简答题) 临时失败</h3><textarea></textarea></section>'});
+   await worker.evaluate(()=>{requests=0;globalThis.didFail=false});await open(page);
+   await page.locator("#quiz").click();await page.locator("#cards .error").waitFor();
+   assert.equal(await page.locator("section[data-study-question] textarea").first().inputValue(),"C# 示例");
+   await page.locator("#stop").click();await page.locator("#stop").waitFor({state:"hidden"});
+   await page.locator("#cards .error button").filter({hasText:"重试"}).click();
+   await page.waitForFunction(()=>document.querySelectorAll("section[data-study-question] textarea")[1].value);
+   assert.equal(await worker.evaluate(()=>requests),3);await page.locator("#stop").click();
+  });
+  await check("image-only cross origin question uses a restricted image fallback",async()=>{
+   await page.bringToFront();await page.goto(origin+"/cross-image");await open(page);
+   await page.locator("#quiz").click();await page.locator("#cards .card").filter({hasText:"已校验"}).waitFor();
+   assert.equal(await worker.evaluate(()=>globalThis.proxyCalls),1);
+   assert.equal(await worker.evaluate(()=>imageCount),1);await page.locator("#stop").click();
+  });
+  await check("settings diagnostics query and text test use the chosen model",async()=>{
+   const settings=await context.newPage();
+   await settings.goto(worker.url().replace("background.js","api-settings/index.html"));
+   await settings.waitForFunction(()=>!document.querySelector("#save-settings").disabled);
+   await settings.evaluate(()=>{window.fetch=async(url,opt)=>new Response(JSON.stringify(url.endsWith("/models")?{data:[{id:"sample/model"}]}:{choices:[{message:{content:JSON.parse(opt.body).model==="sample/model"?"OK":""}}]}))});
+   await settings.locator("#models-button").click();await settings.locator("#status").filter({hasText:"已获取"}).waitFor();
+   await settings.locator("#model").fill("sample/model");await settings.locator("#test").click();
+   await settings.locator("#status").filter({hasText:"文本可用"}).waitFor();await settings.close()
+  });
   fs.writeFileSync("test-results/browser.json",JSON.stringify({passed,failures},null,2));
   assert.equal(failures.length,0,failures.join("\n"));
  }finally{await context.close()}

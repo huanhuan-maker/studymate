@@ -5,7 +5,7 @@
  function create(config,now,epoch){
   const rate=Number(config.rate);
   return {running:true,epoch,tabId:config.tabId,started:now,updated:now,exam:config.mode!=="video",video:config.mode!=="quiz",
-   rate:[1,1.25,1.5,1.75,2].includes(rate)?rate:1,jump:config.jump===true,submitQuiz:config.submitQuiz===true,
+   mute:config.mute!==false,rate:[1,1.25,1.5,1.75,2].includes(rate)?rate:1,jump:config.jump===true,submitQuiz:config.submitQuiz===true,
    submitWork:config.submitWork===true,fill:config.fill!==false,review:config.review===true,frames:{},log:[],navigation:null,settled:0};
  }
  function report(state,id,documentId,url,data,now){
@@ -14,7 +14,7 @@
   const signature=String(data.signature||"").slice(0,2000);
   if(previous?.documentId!==documentId||previous?.signature!==signature||previous?.status!==data.status)state.settled=0;
   state.frames[id]={documentId,url:canonical(url),at:now,signature,
-   status:["waiting","playing","quiz","answering","ready","blocked","error","idle"].includes(data.status)?data.status:"blocked",
+   finishedFrames:data.finishedFrames||[],reason:String(data.reason||"").slice(0,240),results:data.results||[],last:data.last||"",status:["waiting","playing","quiz","answering","ready","blocked","error","idle"].includes(data.status)?data.status:"blocked",
    media:Math.min(100,Math.max(0,Number(data.media)||0)),questions:Math.min(1000,Math.max(0,Number(data.questions)||0)),
    completed:Math.min(1000,Math.max(0,Number(data.completed)||0)),
    required:Array.isArray(data.required)?data.required.filter(s=>typeof s==="string").slice(0,60).map(canonical):[],
@@ -28,6 +28,8 @@
   const frames=Object.values(state.frames).filter(f=>now-f.at<6000);
   const waiting=(state.expected||[]).filter(f=>!state.frames[f.frameId]||state.frames[f.frameId].documentId!==f.documentId||now-state.frames[f.frameId].at>=6000);
   if(waiting.length){state.settled=0;return {action:"wait",message:"等待 "+waiting.length+" 个课程框架连接"}}
+  const pending=frames.find(f=>f.reason);
+  if(pending){state.settled=0;return {action:"wait",message:pending.reason}}
   const missing=top.required.filter(url=>!frames.some(f=>f.url===url));
   if(missing.length){state.settled=0;return {action:"wait",message:"等待 "+missing.length+" 个课程框架加载"}}
   const blocked=frames.find(f=>["blocked","error"].includes(f.status));
@@ -37,6 +39,7 @@
   if(!frames.some(f=>f.media||f.questions))return {action:"wait",message:"未识别到视频或题目"};
   if(!frames.every(f=>f.status==="ready"||f.status==="idle"))return {action:"wait",message:"等待任务完成"};
   if(!state.jump)return {action:"wait",message:"本节完成，已按设置暂停"};
+  if(top.last)return {action:"wait",message:top.last};
   if(!state.settled){state.settled=now;return {action:"wait",message:"本节完成，确认课程状态"}}
   if(now-state.settled<3000)return {action:"wait",message:"确认课程状态"};
   if(state.navigation&&now-state.navigation.at<15000)return {action:"wait",message:"正在切换章节"};

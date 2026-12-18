@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "知伴 StudyMate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "自带 API 的学习助手，支持页面问答、截图、文档与视频复习。",
   "action": {
     "default_title": "打开知伴"
@@ -50,7 +50,8 @@
         "context-chat/questions.js",
         "context-chat/paste.js",
         "context-chat/sidebar.js",
-        "fill.js",
+        "course-core.js",
+        "shared/markdown.js",
         "adapters.js",
         "runner.js",
         "capture.js",
@@ -72,5 +73,17 @@
       "run_at": "document_idle"
     }
   ],
-  "minimum_chrome_version": "116"
+  "minimum_chrome_version": "116",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "shared/tokens.css",
+        "shared/panel.css",
+        "icons/32.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

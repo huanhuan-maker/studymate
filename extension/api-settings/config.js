@@ -76,7 +76,7 @@
 
   async function read() {
     const stored = await withStore("readonly", (store, receive) => getValue(store, "solver", receive));
-    return stored === undefined ? { ...defaults } : normalize(stored);
+    return stored === undefined ? { ...defaults,saved:false } : normalize(stored);
   }
 
   async function save(config) {

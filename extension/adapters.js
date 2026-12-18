@@ -1,17 +1,24 @@
 /* DOM-only adapters. No platform progress endpoints or account APIs. */
 (()=>{
+ const CHAOXING_SELECTORS={
+  tasks:".ans-attach-ct",finished:".ans-job-finished",tabs:".prev_ul li,[id^=dct][role=tab]",
+  rows:".questionLi,.ans-videoquiz,[data-study-question],.quiz-question,.question-item",
+  confirm:".ans-videoquiz-submit,.quiz-submit,[data-study-quiz-submit],button[type=submit]",
+  submit:"[data-study-work-submit],#submitFocus .submitBtn",dialog:"[role=dialog],.layui-layer-dialog,.popDiv"
+ };
+ const normalizeText=s=>s.replace(/\r\n/g,"\n").replace(/[ \t]+/g," ").trim();
  const text=n=>(n?.innerText??n?.textContent??"").trim();
  const visible=n=>!!n&&n.getClientRects().length>0&&getComputedStyle(n).display!=="none"&&getComputedStyle(n).visibility!=="hidden";
  const first=(root,selectors)=>[...root.querySelectorAll(selectors)].find(visible);
  const clean=s=>String(s).replace(/^[A-Z][.．、\s)）]+/i,"").replace(/\s+/g,"").trim();
- function typeOf(stem,options,fields){
-  const match=stem.match(/单选题|多选题|判断题|填空题|简答题|论述题|名词解释|计算题/);
+ function typeOf(stem,options,fields,label=""){
+  const match=(label||stem.replace(/^(?:第\s*)?\d+[题.．、\s]*\s*/,"")).match(/^(?:[(（【]?\s*)(单选题|多选题|判断题|填空题|简答题|论述题|名词解释|计算题)/);
   // Some imported questions carry contradictory labels. Use the actual controls.
   if(options.length){
-   if(options.every(n=>/^(对|错|正确|错误|是|否|true|false|√|×)$/i.test(clean(text(n)))))return "判断题";
-   return options.some(n=>n.querySelector('input[type="checkbox"],.num_option_dx'))||match?.[0]==="多选题"?"多选题":"单选题";
+   if(options.every(n=>/^(对|错|正确|错误|是|否|true|false|√|✓|✔|✗|✘|×)$/i.test(clean(text(n)))))return "判断题";
+   return options.some(n=>n.querySelector('input[type="checkbox"],.num_option_dx'))||match?.[1]==="多选题"?"多选题":"单选题";
   }
-  return fields.length>1||match?.[0]==="填空题"?"填空题":"简答题";
+  return match? (match[1]==="填空题"?"填空题":"简答题"):fields.length>1?"填空题":"简答题";
  }
  function fieldsOf(row){
   const fields=[...row.querySelectorAll('textarea,input[type="text"],[contenteditable="true"]')].filter(n=>visible(n)&&!n.disabled&&!n.readOnly);
@@ -22,21 +29,23 @@
  }
  function questions(){
   const result=[];
-  const rows=[...document.querySelectorAll('.questionLi,.ans-videoquiz,[data-study-question],.quiz-question,.question-item')].filter(visible);
+  const rows=[...document.querySelectorAll(CHAOXING_SELECTORS.rows)].filter(visible);
   for(const [i,row] of rows.entries()){
    if(result.some(q=>q.row.contains(row)))continue;
    const heading=first(row,'[data-study-stem],.ans-videoquiz-title,h3,.question-stem,.mark_name,.questionStem,.topic')||row;
-   const stem=text(heading).replace(/\s+/g," ").trim();if(!stem)continue;
+   const source=heading===row?row.cloneNode(true):heading;
+   if(source!==heading)source.querySelectorAll("[data-study-result],textarea,[contenteditable],.edui-editor").forEach(n=>n.remove());
+   const stem=text(source).replace(/\s+/g," ").trim();const images=[...heading.querySelectorAll("img")];if(!stem&&!images.length)continue;
    const options=[...row.querySelectorAll('[data-study-option],.answerBg,.mark_letter>li,.ans-videoquiz-opt li,.quiz-options>li,label.option')].filter(visible);
    const fields=options.length?[]:fieldsOf(row);
    const number=Number(stem.match(/^(?:第\s*)?(\d+)[.．、题\s]/)?.[1])||i+1;
    const popup=row.matches('.ans-videoquiz,.quiz-question')||!!row.closest('[role="dialog"],[data-study-popup],.videoquiz,.ans-videoquiz-wrap');
-   const type=typeOf(stem,options,fields);
-   const signature=JSON.stringify([stem,options.map(text),type,fields.length]);
+   const type=typeOf(stem,options,fields,text(heading.querySelector(".colorShallow")));
+   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,images.map(n=>n.src)]);
    result.push({row,number,stem,type,options,fields,popup,signature,editor:fields.length===1?fields[0]:null,
     blankCount:type==="填空题"?fields.length:0,
-    submit:first(row,'[data-study-quiz-submit],.ans-videoquiz-submit,.quiz-submit,button[type="submit"]'),
-    image:heading.querySelector("img")});
+    submit:first(row,CHAOXING_SELECTORS.confirm),
+    image:images[0],images,encrypted:!!row.querySelector(".font-cxsecret")||row.matches(".font-cxsecret")});
   }
   return result;
  }
@@ -48,9 +57,9 @@
  function indexes(q,a){
   const value=String(a.option??a.answer??"").trim();
   if(q.type==="判断题"){
-   const yes=/^(正确|对|是|true|√|✓)$/i.test(value),no=/^(错误|错|否|false|×)$/i.test(value);
+   const yes=/^(正确|对|是|true|√|✓|✔)$/i.test(value),no=/^(错误|错|否|false|✗|✘|×)$/i.test(value);
    if(!yes&&!no)return [];
-   return q.options.flatMap((n,i)=>((yes?/^(正确|对|是|true|√|✓)$/i:/^(错误|错|否|false|×)$/i).test(clean(text(n)))?[i]:[]));
+   return q.options.flatMap((n,i)=>((yes?/^(正确|对|是|true|√|✓|✔)$/i:/^(错误|错|否|false|✗|✘|×)$/i).test(clean(text(n)))?[i]:[]));
   }
   return [...new Set(value.match(/[A-Z]/g)||[])].map(s=>s.charCodeAt(0)-65);
  }
@@ -73,7 +82,7 @@
    if(!wanted.length||wanted.some(i=>!q.options[i])||(q.type!=="多选题"&&wanted.length!==1))return {ok:false,message:"答案与选项未匹配"};
    for(const [i,node] of q.options.entries()){
     const checked=selected(node),want=wanted.includes(i);
-    if(want&&!checked||(q.type==="多选题"&&!want&&checked))node.click();
+    if(want&&!checked||(q.type==="多选题"&&!want&&checked))(node.hasAttribute("onclick")?node:node.querySelector('input[type="radio"],input[type="checkbox"],label,.num_option')||node).click();
    }
    for(let attempt=0;attempt<20;attempt++){
     const actual=q.options.flatMap((node,i)=>selected(node)?[i]:[]);
@@ -85,7 +94,7 @@
   const values=Array.isArray(a.answer)?a.answer:q.type==="填空题"?String(a.option||"").split("#"):[String(a.answer??"")];
   if(q.fields.length!==values.length||!values.length)return {ok:false,message:"空位或编辑器数量不匹配"};
   for(let i=0;i<values.length;i++)if(!await write(q.fields[i],values[i]))return {ok:false,message:"编辑器写入失败"};
-  return {ok:q.fields.every((f,i)=>(f.value??text(f)).trim()===values[i].trim()),message:"答案写入后校验未通过"};
+  return {ok:q.fields.every((f,i)=>normalizeText(f.value??text(f))===normalizeText(values[i])),message:"答案写入后校验未通过"};
  }
  function requiredFrames(){
   return [...document.querySelectorAll('iframe')].filter(f=>visible(f)&&
@@ -111,15 +120,27 @@
  }
  function submitWork(){
   if(!/\/work\/|\/exam\//.test(location.pathname))return null;
-  const explicit=first(document,'[data-study-work-submit],#submitFocus .submitBtn');
+  const explicit=first(document,CHAOXING_SELECTORS.submit);
   if(explicit)return explicit;
   return [...document.querySelectorAll('button,a,[role="button"]')].find(n=>visible(n)&&/^(提交作业|提交答案|提交试卷|交卷)$/.test(text(n)));
  }
  function confirmWork(){
-  const dialog=first(document,'[role="dialog"],.layui-layer-dialog,.popDiv');
+  const dialog=first(document,CHAOXING_SELECTORS.dialog);
   return dialog?[...dialog.querySelectorAll('button,a,[role="button"]')].find(n=>visible(n)&&/^(确定|确认提交|确定提交|确认交卷)$/.test(text(n))):null;
  }
  function workSubmitted(){return !!first(document,'[data-study-submitted],.submission-success,.submit-success')}
- const api={questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
+ function completed(node){
+  const container=node.closest(CHAOXING_SELECTORS.tasks);
+  return !!(container?.matches(CHAOXING_SELECTORS.finished)||container?.querySelector(CHAOXING_SELECTORS.finished))
+ }
+ function inspectTasks(questions){
+  const finishedFrames=[...document.querySelectorAll("iframe")].filter(completed).map(f=>f.src);
+
+  const missingNumbers=[...document.querySelectorAll('#topicNumberScroll li[id^=answerSheet]')].map(n=>Number(text(n))).filter(n=>n&&!questions.some(q=>q.number===n));
+  const unfinished=[...document.querySelectorAll("iframe")].filter(f=>visible(f)&&/\/ananas\/modules\/(pdf|ppt|doc|audio|read)\//i.test(f.src)&&!f.closest(CHAOXING_SELECTORS.tasks)?.querySelector(CHAOXING_SELECTORS.finished));
+  const tabs=[...document.querySelectorAll(CHAOXING_SELECTORS.tabs)].filter(n=>visible(n)&&/作业|测验/.test(text(n))&&!n.matches('.active,.current,.on,[aria-selected=true],.ans-job-finished')&&!n.querySelector(CHAOXING_SELECTORS.finished));
+  return {finishedFrames,missingNumbers,reason:missingNumbers.length?"未识别题号 "+missingNumbers.join("、"):unfinished.length?"本节有未完成的文档或音频任务":tabs.length?"请核对作业或测验标签页":""};
+ }
+ const api={CHAOXING_SELECTORS,completed,inspectTasks,typeOf,indexes,normalizeText,questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
  globalThis.StudyAdapter=api;
 })();

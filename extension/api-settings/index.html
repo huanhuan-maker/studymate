@@ -10,12 +10,13 @@
   </head>
   <body class="magpie-settings-page">
     <main>
-      <nav class="magpie-form-actions"><a href="/api-settings/index.html">← 返回扩展选项</a><a href="/study-tools/index.html">截图搜题</a><a href="/study-tools/document.html">文档总结</a><a href="/study-tools/history.html">本地聊天记录</a></nav>
+      <nav><strong><img src="/icons/32.png" width="26">知伴 StudyMate</strong><small>工作空间</small><a href="/api-settings/index.html" aria-current="page"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 6H21M3 17H21M7 3V9M16 14V20"/></svg>API 设置</a><a href="/study-tools/index.html"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 8V4H8M16 4H21V8M21 16V20H16M8 20H3V16M8 9H16V15H8Z"/></svg>截图搜题</a><a href="/study-tools/document.html"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M5 3H14L19 8V21H5Z M9 12H15M9 16H15"/></svg>文档总结</a><a href="/study-tools/history.html"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round"><path d="M3 12A9 9 0 1 0 12 3A9 9 0 0 0 3 12M12 7V12L16 15"/></svg>聊天记录</a></nav><article>
       <form id="api-settings">
         <header>
-          <h1>知伴 API 设置</h1>
+          <h1>API 设置</h1>
           <p>填写兼容 OpenAI Chat Completions 的服务地址。</p>
         </header>
+        <div id="providers"></div>
         <label for="base-url">API 地址</label>
         <input id="base-url" name="baseUrl" type="url" maxlength="2048" spellcheck="false" required aria-describedby="address-help" placeholder="http://127.0.0.1:3425/v1">
         <small id="address-help">支持填写基础地址，也可以直接填到 /chat/completions。</small>
@@ -27,9 +28,9 @@
         </div>
 
         <label for="model">模型名</label>
-        <input id="model" name="model" type="text" maxlength="300" spellcheck="false" required placeholder="group/group">
+        <div class="magpie-secret-field"><input list="models" id="model" name="model" type="text" maxlength="300" spellcheck="false" required placeholder="group/group"><button type="button" id="models-button">拉取模型</button></div><datalist id="models"></datalist>
 
-        <label><input name="stream" id="stream" type="checkbox" checked style="width:auto"> 流式响应（服务不支持时可关闭）</label>
+        <div class="magpie-form-actions"><button id="stream" type="button" role="switch" class="switch" aria-checked="true" aria-label="流式响应"></button>流式响应</div>
         <label for="timeout-seconds">单次等待时长（秒）</label>
         <input id="timeout-seconds" name="timeoutSeconds" type="number" min="15" max="300" required value="90">
         <label for="retries">网络错误或超时重试次数</label>
@@ -37,10 +38,10 @@
         <small>默认等待 90 秒，失败后重试一次。重试可能额外消耗服务商额度。</small>
         <div class="magpie-form-actions">
           <button id="save-settings" type="submit" disabled>保存设置</button>
-          <button id="restore-defaults" type="button">恢复 Magpie 默认值</button>
+          <button type="button" id="test">测试连接</button><button id="restore-defaults" type="button">恢复 Magpie 默认值</button>
         </div>
-        <p id="status" role="status" aria-live="polite"></p>
+        <small>测试连接会向所选模型发送一句简短问候，可能产生费用。图片能力需用实际截图确认。</small><p id="status" role="status" aria-live="polite"></p>
       </form>
-    </main>
+    </article></main>
   </body>
 </html>

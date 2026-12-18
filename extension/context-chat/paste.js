@@ -11,8 +11,8 @@
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>
       :host { display:block; margin:8px 0; font:14px/1.5 system-ui,sans-serif; color:#203451; }
-      button { padding:5px 10px; border:1px solid #b8c7e3; border-radius:6px; background:#fff; color:#21499f; cursor:pointer; font:inherit; }
-      textarea { display:block; box-sizing:border-box; width:100%; min-height:100px; margin:8px 0; border:1px solid #b8c7e3; border-radius:6px; padding:8px; font:inherit; }
+      button { padding:5px 10px; border:1px solid #bad4cb; border-radius:6px; background:#fff; color:#0e6b63; cursor:pointer; font:inherit; }
+      textarea { resize:none;display:block; box-sizing:border-box; width:100%; min-height:100px; margin:8px 0; border:1px solid #bad4cb; border-radius:6px; padding:8px; font:inherit; }
       [hidden] { display:none!important; } span { margin-left:8px; } p { margin:6px 0; }
     </style><button id="paste" type="button">粘贴文本</button><span id="status" role="status"></span>
     <section id="manual" hidden><p>在这里粘贴文字，再点击填入。</p><textarea aria-label="待填入文本"></textarea>

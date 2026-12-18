@@ -54,3 +54,13 @@ test("equal URL paths do not let one video satisfy two expected documents",()=>{
  const s=ready();s.expected=[{frameId:1,documentId:"video"},{frameId:2,documentId:"second-video"}];
  assert.match(core.decision(s,200).message,/框架/);
 });
+
+test("outstanding documents and inactive quiz tabs block navigation",()=>{
+ for(const reason of ["PDF","未处理测验"]){
+ const s=ready();s.frames[0].reason=reason;s.settled=100;
+ assert.equal(core.decision(s,4200).message,reason);
+ }
+});
+test("last chapter cannot navigate",()=>{
+ const s=ready();s.frames[0].last="末章";s.settled=100;assert.equal(core.decision(s,4200).message,"末章");
+});

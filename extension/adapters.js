@@ -38,16 +38,19 @@
    const heading=first(row,'[data-study-stem],.ans-videoquiz-title,h3,.question-stem,.mark_name,.questionStem,.topic')||row;
    const source=heading===row?row.cloneNode(true):heading;
    if(source!==heading)source.querySelectorAll("[data-study-result],textarea,[contenteditable],.edui-editor").forEach(n=>n.remove());
-   const stem=text(source).replace(/\s+/g," ").trim();const images=[...heading.querySelectorAll("img")];if(!stem&&!images.length)continue;
+   const stem=text(source).replace(/\r\n?/g,"\n");const images=[...heading.querySelectorAll("img")];if(!stem&&!images.length)continue;
    const options=[...row.querySelectorAll(CHAOXING_SELECTORS.options)].filter(visible);
    for(const option of options)for(const img of option.querySelectorAll("img"))if(!images.includes(img))images.push(img);
    const fields=options.length?[]:fieldsOf(row);
    const number=Number(stem.match(/^(?:第\s*)?(\d+)[.．、题\s]/)?.[1])||i+1;
    const popup=row.matches(CHAOXING_SELECTORS.quiz)||!!row.closest('[role="dialog"],[data-study-popup],.videoquiz,.ans-videoquiz-wrap');
    const type=typeOf(stem,options,fields,text(heading.querySelector(".colorShallow")));
-   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,images.map(n=>n.src)]);
+   // A rich-text or multiline answer box can hold all blanks of a question.
+   // Its physical field count does not establish the number of logical blanks.
+   const sharedBlankEditor=type==="填空题"&&fields.length===1&&(fields[0].tagName==="TEXTAREA"||fields[0].isContentEditable);
+   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,sharedBlankEditor,images.map(n=>n.src)]);
    result.push({row,number,stem,type,options,fields,popup,signature,editor:fields.length===1?fields[0]:null,
-    blankCount:type==="填空题"?fields.length:0,
+    sharedBlankEditor,blankCount:type==="填空题"&&!sharedBlankEditor?fields.length:0,
     submit:first(row,CHAOXING_SELECTORS.confirm),
     image:images[0],images,encrypted:!!row.querySelector(".font-cxsecret")||row.matches(".font-cxsecret")});
   }
@@ -108,7 +111,12 @@
    }
    return {ok:false,message:"选项状态未确认，请核对页面"};
   }
-  const values=Array.isArray(a.answer)?a.answer:q.type==="填空题"?String(a.option||"").split("#"):[String(a.answer??"")];
+  let values=Array.isArray(a.answer)?a.answer:q.type==="填空题"?String(a.option||"").split("#"):[String(a.answer??"")];
+  if(q.sharedBlankEditor){
+   if(typeof a.answer==="string")values=[a.answer];
+   if(!values.length||values.some(value=>typeof value!=="string"||!value.trim()))return {ok:false,message:"缺少有效的填空答案"};
+   values=[values.join("\n")];
+  }
   if(q.fields.length!==values.length||!values.length)return {ok:false,message:"空位或编辑器数量不匹配"};
   const written=[];
   for(let i=0;i<values.length;i++){

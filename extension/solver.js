@@ -9,6 +9,7 @@
     "选择题 kind 为 choice，answer 为所选字母组成的数组，单选题只能选一个。",
     "判断题 kind 为 judgment，answer 为 JSON 布尔值 true 或 false。",
     "填空题 kind 为 fill，answer 为按空位顺序排列的字符串数组。",
+    "填空题的 sharedBlankEditor 为 true 时，全部空位共用一个答题框，blankCount=0 表示空位数未知。根据完整题干判断实际空位数量，每空返回一个字符串，保持代码、引号等原样。",
     "匹配题 kind 为 matching，answer 为匹配结果数组，例如 [\"1A\",\"2B\"]。",
     "其他题 kind 为 text，answer 为可直接填写的纯文本。",
     "输出格式以请求中的 type 为准。简答题即使题干是判断句，也要返回字符串答案。填空题始终返回按空位顺序排列的数组。",
@@ -68,7 +69,7 @@
     if ((kind === "text" || kind === "fill") && typeof answer === "boolean") {
       answer = answer ? "正确" : "错误";
     }
-    if (kind === "fill" && typeof answer === "string" && question.blankCount === 1) answer = [answer];
+    if (kind === "fill" && typeof answer === "string" && (question.blankCount === 1 || question.sharedBlankEditor)) answer = [answer];
     if (kind === "judgment" && typeof answer === "boolean") {
       const equivalents = answer
         ? /^(?:正确|对|是|true|√|✓|✔)$/i
@@ -86,7 +87,7 @@
     }
     if (kind === "fill" && Array.isArray(answer)) {
       const blanks = answer.map(safeAnswer);
-      if (!blanks.length || blanks.some((blank) => !blank) ||
+      if (!blanks.length || blanks.length > 100 || blanks.some((blank) => !blank) ||
           (question.blankCount && blanks.length !== question.blankCount)) return null;
       return { option: blanks.join("#"), answer: blanks };
     }
@@ -209,10 +210,12 @@
 
     const options = getOptions(payload?.options);
     const blankCount = Number(payload?.blankNum);
+    const sharedBlankEditor = answerKind(payload?.questionType || "") === "fill" && payload?.sharedBlankEditor === true;
     const question = {
       text: plainText(payload?.questionText, 16_000),
       type: plainText(payload?.questionType, 100),
-      blankCount: Number.isInteger(blankCount) && blankCount > 0 && blankCount <= 100 ? blankCount : 0,
+      blankCount: !sharedBlankEditor && Number.isInteger(blankCount) && blankCount > 0 && blankCount <= 100 ? blankCount : 0,
+      ...(sharedBlankEditor ? { sharedBlankEditor: true } : {}),
       options,
     };
     const needsImage = payload?.llmType === "img" || !question.text;

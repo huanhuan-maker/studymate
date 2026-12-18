@@ -51,3 +51,19 @@ test("literal hash stays within the original blank",async()=>{
  const r=await c.solveExerciseWithMagpie({questionText:"请填空",questionType:"填空题",blankNum:2});
  assert.equal(r.result.answer[0],"C#");assert.equal(r.result.answer.length,2);
 });
+
+test("shared blank editor accepts multiple logical answers but distinct fields remain strict",async()=>{
+ let sent;
+ const c=setup(async(url,opts)=>{
+  sent=JSON.parse(JSON.parse(opts.body).messages.at(-1).content.split("\n").at(-1));
+  return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({kind:"fill",answer:["C#","'first'"],analysis:"按空位顺序填写。"})}}]})};
+ });
+ const payload={questionText:"填空 __\n第二空 __",questionType:"填空题",blankNum:1};
+ const shared=await c.solveExerciseWithMagpie({...payload,sharedBlankEditor:true});
+ assert.equal(shared.errNo,0);
+ assert.deepEqual(Array.from(shared.result.answer),["C#","'first'"]);
+ assert.equal(sent.blankCount,0);
+ assert.equal(sent.sharedBlankEditor,true);
+ assert.equal(sent.text,payload.questionText);
+ assert.equal((await c.solveExerciseWithMagpie(payload)).errNo,-4);
+});

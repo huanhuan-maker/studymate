@@ -26,6 +26,7 @@ async function run(){
     if(failuresLeft-->0)return new Response("",{status:503});
     const body=JSON.parse(opts.body),content=body.messages.at(-1).content;
     const text=typeof content==="string"?content:content[0].text;
+    if(text.includes("阅读代码填空"))globalThis.codeQuestion=JSON.parse(text.slice(text.indexOf("\n")+1));
     globalThis.imageCount=Array.isArray(content)?content.length-1:0;
     if(text==="流式演示"){
      const packet=s=>"data: "+JSON.stringify({choices:[{delta:{content:s,reasoning_content:"PRIVATE"}}]})+"\n\n";
@@ -195,6 +196,31 @@ async function run(){
    await page.waitForFunction(()=>document.querySelector("#saved").value.includes("a < b"));
    assert.equal(await page.locator("#saved").inputValue(),"当 a < b 时成立。");
    await page.locator("#studymate #stop").click();
+  });
+  await check("shared fill-in editors accept multiple blanks and preserve existing answers",async()=>{
+   await page.goto(origin+"/mooc-ans/mooc2/work/dowork?rich=1");
+   await page.evaluate(()=>{
+    const heading=document.querySelector(".questionLi h3"),code=document.createElement("pre");
+    code.textContent="for x in ____:\n    print(x.____())";
+    heading.replaceChildren("35. (填空题) 阅读代码填空：两个空",code);
+    document.body.insertAdjacentHTML("beforeend",'<section class="questionLi"><h3>36. (填空题) 两个空</h3><textarea></textarea></section><section class="questionLi"><h3>37. (填空题) 已填写</h3><div contenteditable="true">原有答案</div></section>');
+   });
+   await open(page,false);await worker.evaluate(()=>{requests=0});
+   await page.locator("#studymate #solveNow").click();
+   await page.locator("#course-status").filter({hasText:"等待你核对并提交"}).waitFor();
+   assert.equal(await page.locator("#saved").inputValue(),"第一空\n第二空");
+   assert.equal(await page.locator(".questionLi").nth(1).locator(":scope > textarea").inputValue(),"第一空\n第二空");
+   assert.equal(await page.locator(".questionLi [contenteditable]").innerText(),"原有答案");
+   assert.equal(await worker.evaluate(()=>requests),2);
+   const sent=await worker.evaluate(()=>codeQuestion);
+   assert.equal(sent.sharedBlankEditor,true);assert.equal(sent.blankCount,0);
+   assert.match(sent.text,/for x in ____:\n    print/);
+   assert.equal(await page.locator("#studymate #map .done").count(),2);
+   await page.locator("#studymate #stop").click();
+   await page.locator("#studymate #talk").click();
+   await page.locator("#studymate textarea").fill("重答35题");await page.locator("#send").click();
+   await page.locator("[data-magpie-fill]").click();
+   await page.waitForFunction(()=>document.querySelector("#saved").value==="甲\n乙");
   });
   await check("work submission waits by default and submits only when explicitly enabled",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=1");await open(page);

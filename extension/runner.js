@@ -55,6 +55,7 @@
    observer.observe(document.documentElement,{childList:true,subtree:true});
    const response=await send({study:"solve",epoch,task,data:{extraImages,questionText:q.stem,questionType:q.type,
     options:q.options.map(adapter.text),blankNum:q.blankCount,sharedBlankEditor:q.sharedBlankEditor,index:q.number-1,questionFrom:q.popup?"video":"work",
+    ...(q.programOutput?{programOutput:true,answerFieldCount:q.fields.length}:{}),
     ...(picture?{base64:picture,llmType:"img"}:{})}}).finally(()=>observer.disconnect());
    if(response.cancelled||!q.row.isConnected||!await alive(epoch)){if(jobs.get(q.signature)?.state==="pending")jobs.delete(q.signature);return}
    if(response.errNo!==0)throw Error(response.errorMessage||"未收到可用答案");

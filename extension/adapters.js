@@ -24,9 +24,12 @@
   return match? (match[1]==="填空题"?"填空题":"简答题"):fields.length>1?"填空题":"简答题";
  }
  function fieldsOf(row){
-  const fields=[...row.querySelectorAll('textarea,input[type="text"],[contenteditable="true"]')].filter(n=>visible(n)&&!n.disabled&&!n.readOnly);
-  for(const frame of row.querySelectorAll('iframe')){
-   try{const body=frame.contentDocument?.body;if(body?.isContentEditable&&visible(frame))fields.push(body)}catch{}
+  const fields=[];
+  for(const node of row.querySelectorAll('textarea,input[type="text"],[contenteditable="true"],iframe')){
+   if(!visible(node))continue;
+   if(node.tagName==="IFRAME"){
+    try{const body=node.contentDocument?.body;if(body?.isContentEditable)fields.push(body)}catch{}
+   }else if(!node.disabled&&!node.readOnly)fields.push(node);
   }
   return fields.filter(n=>!fields.some(other=>other!==n&&other.contains(n)));
  }
@@ -44,13 +47,16 @@
    const fields=options.length?[]:fieldsOf(row);
    const number=Number(stem.match(/^(?:第\s*)?(\d+)[.．、题\s]/)?.[1])||i+1;
    const popup=row.matches(CHAOXING_SELECTORS.quiz)||!!row.closest('[role="dialog"],[data-study-popup],.videoquiz,.ans-videoquiz-wrap');
-   const type=typeOf(stem,options,fields,text(heading.querySelector(".colorShallow")));
+   const label=text(heading.querySelector(".colorShallow"));
+   const displayedType=label||stem.replace(/^(?:第\s*)?\d+[题.．、\s]*/,"").match(/^[（(]([^）)]+)[）)]/)?.[1]||"";
+   const programOutput=!options.length&&(/程序阅读与运行结果分析题|程序运行结果分析题|程序输出题/.test(displayedType)||/写出(?:下列|以下)程序的运行结果/.test(stem));
+   const type=programOutput?(fields.length>1?"填空题":"简答题"):typeOf(stem,options,fields,label);
    // A rich-text or multiline answer box can hold all blanks of a question.
    // Its physical field count does not establish the number of logical blanks.
    const sharedBlankEditor=type==="填空题"&&fields.length===1&&(fields[0].tagName==="TEXTAREA"||fields[0].isContentEditable);
-   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,sharedBlankEditor,images.map(n=>n.src)]);
+   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,sharedBlankEditor,programOutput,images.map(n=>n.src)]);
    result.push({row,number,stem,type,options,fields,popup,signature,editor:fields.length===1?fields[0]:null,
-    sharedBlankEditor,blankCount:type==="填空题"&&!sharedBlankEditor?fields.length:0,
+    programOutput,sharedBlankEditor,blankCount:type==="填空题"&&!sharedBlankEditor?fields.length:0,
     submit:first(row,CHAOXING_SELECTORS.confirm),
     image:images[0],images,encrypted:!!row.querySelector(".font-cxsecret")||row.matches(".font-cxsecret")});
   }

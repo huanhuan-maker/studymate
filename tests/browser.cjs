@@ -27,6 +27,16 @@ async function run(){
     const body=JSON.parse(opts.body),content=body.messages.at(-1).content;
     const text=typeof content==="string"?content:content[0].text;
     if(text.includes("阅读代码填空"))globalThis.codeQuestion=JSON.parse(text.slice(text.indexOf("\n")+1));
+    if(text.startsWith("请解答以下题目。\n")){
+     const question=JSON.parse(text.slice(text.indexOf("\n")+1));
+     if(question.programOutput){
+      (globalThis.programRequests??=[]).push({question,stream:body.stream});
+      const first=question.text.startsWith("179.");
+      if(first&&body.stream)return new Response('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',{headers:{"Content-Type":"text/event-stream"}});
+      const answer=first?["[0 1 100 101]","[100 101]"]:question.text.startsWith("182.")?[3,4,5]:null;
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({kind:first?"fill":"text",answer,analysis:answer===null?"代码缺少 arange 的参数。":"输出按 print 顺序排列。"})}}]}));
+     }
+    }
     globalThis.imageCount=Array.isArray(content)?content.length-1:0;
     if(text==="流式演示"){
      const packet=s=>"data: "+JSON.stringify({choices:[{delta:{content:s,reasoning_content:"PRIVATE"}}]})+"\n\n";
@@ -221,6 +231,27 @@ async function run(){
    await page.locator("#studymate textarea").fill("重答35题");await page.locator("#send").click();
    await page.locator("[data-magpie-fill]").click();
    await page.waitForFunction(()=>document.querySelector("#saved").value==="甲\n乙");
+  });
+  await check("program output questions use field order, retry empty replies and identify missing code",async()=>{
+   await page.goto(origin+"/question?program=1");
+   await page.evaluate(()=>{
+    document.body.innerHTML=`<section class="questionLi"><h3>179. (程序阅读与运行结果分析题) 写出下列程序的运行结果。<pre>import numpy as np\narr = np.arange(4)\narr[2:4] = 100, 101\nprint(arr)\nprint(arr[2:4])</pre></h3><textarea></textarea></section>
+     <section class="questionLi"><h3>182. (程序阅读与运行结果分析题) <pre>print(3)\nprint(4)\nprint(5)</pre></h3><iframe srcdoc="<body contenteditable='true'></body>"></iframe><textarea></textarea><input type="text"></section>
+     <section class="questionLi"><h3>183. (程序阅读与运行结果分析题) <pre>arr = np.arange____\nprint(arr)</pre></h3><textarea></textarea></section>`;
+   });
+   await page.waitForFunction(()=>document.querySelector("iframe").contentDocument?.body?.isContentEditable);
+   await open(page,false);await worker.evaluate(()=>{programRequests=[]});
+   await page.locator("#studymate #solveNow").click();
+   await page.locator(".questionLi").nth(2).locator("[data-study-result]").filter({hasText:"代码缺少 arange 的参数"}).waitFor();
+   assert.equal(await page.locator(".questionLi").nth(0).locator(":scope > textarea").inputValue(),"[0 1 100 101]\n[100 101]");
+   assert.equal(await page.locator(".questionLi").nth(1).locator(":scope > textarea").inputValue(),"4");
+   assert.equal(await page.frameLocator(".questionLi iframe").locator("body").innerText(),"3");
+   assert.equal(await page.locator(".questionLi input").inputValue(),"5");
+   assert.equal(await page.locator(".questionLi").nth(2).locator(":scope > textarea").inputValue(),"");
+   const sent=await worker.evaluate(()=>programRequests);
+   assert.deepEqual(sent.map(item=>item.question.answerFieldCount),[1,1,3,1]);
+   assert.deepEqual(sent.slice(0,2).map(item=>item.stream),[true,false]);
+   await page.locator("#studymate #stop").click();
   });
   await check("work submission waits by default and submits only when explicitly enabled",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?submit=1");await open(page);

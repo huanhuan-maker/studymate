@@ -10,6 +10,7 @@
     "判断题 kind 为 judgment，answer 为 JSON 布尔值 true 或 false。",
     "填空题 kind 为 fill，answer 为按空位顺序排列的字符串数组。",
     "填空题的 sharedBlankEditor 为 true 时，全部空位共用一个答题框，blankCount=0 表示空位数未知。根据完整题干判断实际空位数量，每空返回一个字符串，保持代码、引号等原样。",
+    "programOutput 为 true 时，题目要求分析程序运行结果。根据题目要求和完整代码给出实际输出，保留输出顺序、换行和标点。answerFieldCount 为 1 时，一个字符串包含全部输出；多个独立答题框时返回与答题框数量相同的字符串数组，一个元素对应一个框，元素可以包含多行。若代码缺少必要参数、输出与答题框无法明确对应或结果不唯一，将 answer 设为 null，并在 analysis 中具体说明缺失内容。",
     "匹配题 kind 为 matching，answer 为匹配结果数组，例如 [\"1A\",\"2B\"]。",
     "其他题 kind 为 text，answer 为可直接填写的纯文本。",
     "输出格式以请求中的 type 为准。简答题即使题干是判断句，也要返回字符串答案。填空题始终返回按空位顺序排列的数组。",
@@ -66,7 +67,7 @@
     const kind = answerKind(question.type) || reply?.kind;
     let answer = reply?.answer;
     // Imported assignments can present a judgment statement inside a text-answer field.
-    if ((kind === "text" || kind === "fill") && typeof answer === "boolean") {
+    if (!question.programOutput && (kind === "text" || kind === "fill") && typeof answer === "boolean") {
       answer = answer ? "正确" : "错误";
     }
     if (kind === "fill" && typeof answer === "string" && (question.blankCount === 1 || question.sharedBlankEditor)) answer = [answer];
@@ -86,7 +87,7 @@
       return { option, answer: option };
     }
     if (kind === "fill" && Array.isArray(answer)) {
-      const blanks = answer.map(safeAnswer);
+      const blanks = answer.map(blank => question.programOutput && typeof blank === "number" && Number.isFinite(blank) ? String(blank) : safeAnswer(blank));
       if (!blanks.length || blanks.length > 100 || blanks.some((blank) => !blank) ||
           (question.blankCount && blanks.length !== question.blankCount)) return null;
       return { option: blanks.join("#"), answer: blanks };
@@ -97,6 +98,10 @@
       return { option, answer: option };
     }
     if (kind === "text") {
+      if (question.programOutput && question.answerFieldCount === 1) {
+        if (Array.isArray(answer) && answer.length && answer.every(line => typeof line === "string")) answer = answer.join("\n");
+        else if (typeof answer === "number" && Number.isFinite(answer)) answer = String(answer);
+      }
       const option = safeAnswer(answer);
       if (option) return { option, answer: option };
     }
@@ -149,6 +154,7 @@
     if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
     const timeout = (config.timeoutSeconds || 90) * 1000;
     const attempts = (config.retries ?? 1) + 1;
+    let stream = config.stream !== false;
     for (let attempt = 0; attempt < attempts; attempt++) {
       signal?.throwIfAborted();
       onProgress?.({attempt:attempt+1,attempts,started:Date.now(),timeout:timeout/1000});
@@ -158,7 +164,7 @@
         const response = await fetch(config.baseUrl + settings.route, {
           method: "POST", headers, redirect: "error", credentials: "omit",
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
-          body: JSON.stringify({ model: config.model, messages, max_tokens: 4096, stream: config.stream !== false }),
+          body: JSON.stringify({ model: config.model, messages, max_tokens: 4096, stream }),
         });
         if (!response.ok) {
           const error = new ChatServiceError(`答题 API 返回 HTTP ${response.status}`);
@@ -166,17 +172,24 @@
           throw error;
         }
         const message = await readChatReply(response,onText);
-        if (typeof message !== "string" || !message.trim()) throw new ChatServiceError("模型未返回答案");
+        if (typeof message !== "string" || !message.trim()) {
+          const error = new ChatServiceError("模型未返回答案");
+          error.retryable = true;
+          error.emptyAnswer = true;
+          throw error;
+        }
         return message.trim();
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
         const retryable = error.retryable || error.name === "TimeoutError" || error instanceof TypeError;
         if (!retryable || attempt + 1 === attempts) {
           if (error.name === "TimeoutError") throw new ChatServiceError(`API 每次等待 ${timeout/1000} 秒，尝试 ${attempt+1} 次后仍超时。可稍后重答本题，或调整超时设置。`);
+          if (error.emptyAnswer) throw new ChatServiceError(`模型未返回答案（已尝试 ${attempt+1} 次）`);
           throw error;
         }
+        if (error.emptyAnswer) stream = false;
         await new Promise((resolve, reject) => {
-          onProgress?.({attempt:attempt+1,attempts,backoff:true,reason:error.name==="TimeoutError"?"超时":"连接异常"});
+          onProgress?.({attempt:attempt+1,attempts,backoff:true,reason:error.emptyAnswer?"空响应":error.name==="TimeoutError"?"超时":"连接异常"});
           const abort = () => { clearTimeout(timer); reject(signal.reason); };
           const timer = setTimeout(() => { signal?.removeEventListener("abort",abort); resolve(); },1000*(attempt+1));
           signal?.addEventListener("abort",abort,{once:true});
@@ -211,11 +224,14 @@
     const options = getOptions(payload?.options);
     const blankCount = Number(payload?.blankNum);
     const sharedBlankEditor = answerKind(payload?.questionType || "") === "fill" && payload?.sharedBlankEditor === true;
+    const answerFieldCount = Number(payload?.answerFieldCount);
+    const programOutput = payload?.programOutput === true && Number.isInteger(answerFieldCount) && answerFieldCount > 0 && answerFieldCount <= 100;
     const question = {
       text: plainText(payload?.questionText, 16_000),
       type: plainText(payload?.questionType, 100),
       blankCount: !sharedBlankEditor && Number.isInteger(blankCount) && blankCount > 0 && blankCount <= 100 ? blankCount : 0,
       ...(sharedBlankEditor ? { sharedBlankEditor: true } : {}),
+      ...(programOutput ? { programOutput: true, answerFieldCount } : {}),
       options,
     };
     const needsImage = payload?.llmType === "img" || !question.text;
@@ -244,7 +260,13 @@
       const json = message.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
       const reply = JSON.parse(json);
       const answer = formatAnswer(reply, question, options);
-      if (!answer) return fail("模型答案缺失或和当前题型不匹配");
+      if (!answer) {
+        if (reply?.answer === null) return fail("模型无法确定答案" + (safeAnswer(reply.analysis) ? "：" + safeAnswer(reply.analysis).slice(0,400) : "，请检查题干是否完整"));
+        if (question.blankCount && Array.isArray(reply?.answer) && reply.answer.length !== question.blankCount) {
+          return fail(`答题框有 ${question.blankCount} 个，模型返回 ${reply.answer.length} 项答案，无法确定对应关系`);
+        }
+        return fail("模型答案缺失或和当前题型不匹配");
+      }
       return { errNo: 0, result: { ...result, ...answer, analysis: safeAnswer(reply.analysis).slice(0, 400) } };
     } catch (error) {
       if (error instanceof SyntaxError) return fail("模型未返回可读取的 JSON 答案");

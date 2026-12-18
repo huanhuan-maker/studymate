@@ -67,3 +67,32 @@ test("shared blank editor accepts multiple logical answers but distinct fields r
  assert.equal(sent.text,payload.questionText);
  assert.equal((await c.solveExerciseWithMagpie(payload)).errNo,-4);
 });
+
+test("program outputs use actual field layout and report incomplete question details",async()=>{
+ const payload={questionText:"写出程序运行结果",questionType:"简答题",programOutput:true,answerFieldCount:1};
+ let answer=["[0 1]","[2 3]"];
+ const c=setup(async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({kind:"fill",answer,analysis:"代码缺少数组长度。"})}}]})}));
+ assert.equal((await c.solveExerciseWithMagpie(payload)).result.answer,"[0 1]\n[2 3]");
+ const multiple={...payload,questionType:"填空题",answerFieldCount:3,blankNum:3};
+ const mismatch=await c.solveExerciseWithMagpie(multiple);
+ assert.equal(mismatch.errNo,-4);assert.match(mismatch.errorMessage,/答题框有 3 个，模型返回 2 项/);
+ answer=[0,"[2 3]",5];
+ assert.deepEqual(Array.from((await c.solveExerciseWithMagpie(multiple)).result.answer),["0","[2 3]","5"]);
+ answer=null;
+ const missing=await c.solveExerciseWithMagpie(payload);
+ assert.equal(missing.errNo,-4);assert.match(missing.errorMessage,/代码缺少数组长度/);
+});
+
+test("empty API answer retries without streaming within configured retry limit",async()=>{
+ const streams=[];
+ const c=setup(async(url,opts)=>{
+  streams.push(JSON.parse(opts.body).stream);
+  if(streams.length===1)return new Response('data: {"choices":[{"delta":{"reasoning_content":"PRIVATE"},"finish_reason":"stop"}]}\n\n',{headers:{"Content-Type":"text/event-stream"}});
+  return success();
+ });
+ assert.equal((await c.solveExerciseWithMagpie(question)).errNo,0);
+ assert.deepEqual(streams,[true,false]);
+ let count=0;const disabled=setup(async()=>{count++;return {ok:true,json:async()=>({choices:[{message:{content:""}}]})}},{retries:0});
+ const result=await disabled.solveExerciseWithMagpie(question);
+ assert.equal(count,1);assert.match(result.errorMessage,/模型未返回答案.*1 次/);
+});

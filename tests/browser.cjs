@@ -348,6 +348,23 @@ async function run(){
    await page.locator("#course-status").filter({hasText:"重复提交"}).waitFor();
    assert.equal(await page.evaluate(()=>window.count),1);await page.locator("#stop").click();
   });
+  await check("direct answer entry and question follow scroll",async()=>{
+   await page.goto(origin+"/question?follow=1");
+   await page.evaluate(()=>{
+    document.body.innerHTML=Array.from({length:12},(_,i)=>'<section class="questionLi" style="min-height:550px"><h3>'+(i+1)+'. (单选题) 测试</h3><div data-study-option><input type="radio" name="q'+i+'">A. 一</div><div data-study-option><input type="radio" name="q'+i+'">B. 二</div></section>').join("");
+   });
+   await open(page,false);
+   await page.bringToFront();await worker.evaluate(()=>{delay=450});
+   await page.locator("#studymate #solveNow").click();
+   await page.waitForFunction(()=>document.querySelectorAll(".questionLi")[5].querySelector("[data-study-result]"),{timeout:15000});
+   await page.waitForFunction(()=>scrollY>1800,null,{timeout:15000});
+   const s=await state(page);
+   assert.ok(s.running&&s.exam&&!s.video&&s.follow&&!s.jump&&!s.submitWork);
+   await page.waitForFunction(()=>document.querySelector("#studymate").shadowRoot.querySelector("#scroll").scrollTop>0);
+   await page.locator("#studymate #stop").click();
+   await page.locator("#studymate #stop").waitFor({state:"hidden"});
+   await worker.evaluate(()=>{delay=0});
+  });
   fs.writeFileSync("test-results/browser.json",JSON.stringify({passed,failures},null,2));
   assert.equal(failures.length,0,failures.join("\n"));
  }finally{await context.close()}

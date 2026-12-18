@@ -102,3 +102,11 @@ footer{margin:0 14px 12px}
 :host([data-look=desk]) #hero{padding-top:12px}
 :host([data-look=desk]) .card{padding-block:10px 6px}
 :host([data-look=desk]) #messages .message:not(.ask){line-height:1.85}
+
+/* Direct answer entry remains visible in every workspace. */
+.tabs{gap:8px;justify-content:space-between;padding-inline:12px}
+.tabs button{white-space:nowrap;min-width:0;flex:0 1 auto}
+.tabs #solveNow{height:30px;align-self:center;border:1px solid var(--accent);background:var(--accent);color:var(--ink);padding:0 9px;border-radius:5px;font-weight:600}
+.tabs #solveNow:hover{opacity:.85}
+:host([data-look=graphite]) .tabs #solveNow{color:#111b18;background:var(--accent);flex:0 1 auto;margin-right:8px}
+@container(max-width:355px){.tabs{gap:4px;padding-inline:8px}.tabs button{font-size:12px}.tabs button svg{display:none}}

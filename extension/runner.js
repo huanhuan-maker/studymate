@@ -205,6 +205,13 @@
     next:!!adapter.nextChapter(),blocked:!!adapter.blocker(),todo:tasks.todo.length,submit:!!adapter.submitWork(),submitted:adapter.workSubmitted()});
    return;
   }
+  if(m.study==="follow-question"){
+   if(session.running&&session.epoch===m.epoch&&document.visibilityState==="visible"){
+    const q=adapter.questions().find(q=>q.number===m.number&&jobs.get(q.signature)?.state==="pending");
+    q?.row.scrollIntoView({block:"center",inline:"nearest",behavior:"smooth"});
+   }
+   respond(true);return;
+  }
   if(m.study==="locate"){adapter.questions().find(q=>q.number===m.number)?.row.scrollIntoView({block:"center"});return}
   if(m.study!=="wake")return;
   if(m.running===false){session.running=false;stop();if(timer)clearInterval(timer);timer=null}

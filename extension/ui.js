@@ -5,14 +5,14 @@
  const paths={dock:"M3 4H21V20H3Z M15 4V20",close:"M6 6L18 18M18 6L6 18",min:"M5 12H19",chat:"M4 4H20V17H10L4 21Z M8 9H16M8 13H13",play:"M5 3L21 12L5 21Z",send:"M12 20V4M5 11L12 4L19 11",capture:"M3 9V4H8M16 4H21V9M21 15V20H16M8 20H3V15M8 9H16V15H8Z",doc:"M5 3H14L19 8V21H5Z M9 12H15M9 16H15",tune:"M3 7H9M13 7H21M3 17H13M17 17H21M9 5H13V9H9ZM13 15H17V19H13Z",stop:"M6 6H18V18H6Z"};
  const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
  const logo=`<img src="${url("icons/32.png")}" alt="" width="22">`;
- const switches={mute:"静音播放",jump:"播完下一节",fill:"自动填答",submitQuiz:"弹题自动确认",review:"复习已完成视频",submitWork:"作业自动提交"};
+ const switches={follow:"跟随当前题目",mute:"静音播放",jump:"播完下一节",fill:"自动填答",submitQuiz:"弹题自动确认",review:"复习已完成视频",submitWork:"作业自动提交"};
  // Only static extension templates enter this markup. All dynamic content uses text nodes.
  root.innerHTML=`<link rel="stylesheet" href="${url("shared/tokens.css")}"><link rel="stylesheet" href="${url("shared/panel.css")}"><link rel="stylesheet" href="${url("shared/workspace.css")}">
  <button id="pill" hidden title="展开知伴">${logo}<span id="brief"></span></button>
  <aside hidden><div id="grip"></div><header>${logo}<b>知伴<span> / StudyMate</span></b>
  <button id="settings" title="API 设置"><i class="dot"></i><span id="model">API 设置</span></button>
  <button id="dock" title="切换停靠或浮层">${icon("dock")}</button><button id="min" title="最小化">${icon("min")}</button><button id="close" title="关闭侧栏">${icon("close")}</button></header>
- <div class="tabs"><button id="talk" aria-pressed="true">${icon("chat")}对话问答</button><button id="manage" aria-pressed="false">${icon("play")}课程托管<i class="dot" hidden></i></button></div>
+ <div class="tabs"><button id="talk" aria-pressed="true">${icon("chat")}对话问答</button><button id="manage" aria-pressed="false">${icon("play")}课程托管<i class="dot" hidden></i></button><button id="solveNow" aria-pressed="false">解题助手</button></div>
  <div class="view" id="conversation"><button id="mini" hidden></button><div id="messages" role="log">
  <div id="intro"><div class="eyebrow">当前页面</div><h2 id="contextTitle">学习笔记</h2><p>输入题号重答，或用 Ctrl + V 粘贴截图。</p>
  <button id="setup">${icon("tune")}<div>配置答题 API<small>连接本机 Magpie 或其他模型</small></div><span>→</span></button>
@@ -34,8 +34,8 @@
  <dialog><img alt="截图预览"></dialog></aside>`;
  document.documentElement.append(host);
  const panel=root.querySelector("aside"),input=root.querySelector("textarea"),dialog=root.querySelector("dialog"),messages=get("messages");
- const prefs={mute:true,fill:true,submitQuiz:true,review:false,jump:false,submitWork:false,rate:1};
- let mode="course";
+ const prefs={follow:true,mute:true,fill:true,submitQuiz:true,review:false,jump:false,submitWork:false,rate:1};
+ let mode="course",quickView=false,lastFollow="";
  const looks={desk:"D  暖白工作台",ledger:"A  序列",graphite:"B  监控台",paper:"C  书页"};
  const appearance=get("appearance");
  function stylePanel(k){
@@ -88,12 +88,26 @@
  const pill=get("pill");
  pill.onpointerdown=e=>{pill.setPointerCapture(e.pointerId);pill.onpointermove=ev=>pill.style.top=Math.max(0,Math.min(innerHeight-40,ev.clientY-20))+"px";pill.onlostpointercapture=()=>pill.onpointermove=null;const y=e.clientY;pill.onclick=ev=>{if(!ev.detail||Math.abs(ev.clientY-y)<6)open(true)}};
  pill.onclick=()=>open(true);
- function view(course){
+ function view(course,quick=false){
+  quickView=quick;
+  get("solveNow").setAttribute("aria-pressed",quick);
   get("conversation").hidden=course;get("workspace").hidden=!course;
   root.querySelector(".tabs").classList.toggle("course",course);
-  get("talk").setAttribute("aria-pressed",!course);get("manage").setAttribute("aria-pressed",course);
+  get("talk").setAttribute("aria-pressed",!course);get("manage").setAttribute("aria-pressed",course&&!quick);
   if(!course)input.focus();else refresh()
  }
+ get("solveNow").onclick=async()=>{
+  if(pending)return;
+  view(true,true);
+  await ready;
+  if(courseRunning)return;
+  const state=await msg({study:"course-state"});
+  if(state?.running||pending){if(state?.running)render(state);return;}
+  mode="quiz";
+  get("strategy").open=false;
+  for(const button of get("start").querySelectorAll(".actions button"))button.setAttribute("aria-pressed",button.id==="quiz");
+  await command({study:"course",running:true,mode:"quiz",...prefs,jump:false,submitWork:false,quick:true});
+ };
  get("talk").onclick=()=>view(false);get("manage").onclick=get("learn").onclick=get("mini").onclick=()=>view(true);
  const notice=t=>get("status").textContent=t;
  const make=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
@@ -209,14 +223,29 @@
   get("brief").textContent=s.running?progress||"运行中":"知伴";get("mini").textContent=progress+"  "+title;
   get("progress").style.width=(total?100*count/total:0)+"%";
   get("log").textContent=(s.log||[]).slice(-30).map(item=>new Date(item.time).toLocaleTimeString()+" "+item.message).join("\n")||"还没有运行记录";
-  cards()
+  cards();
+  const quick=s.quick===true;
+  if(quick&&s.running&&!get("workspace").hidden){get("manage").setAttribute("aria-pressed",false);}
+  get("solveNow").textContent=s.running&&quick?"解题中":"解题助手";
+  get("solveNow").setAttribute("aria-pressed",quickView||s.running&&quick);
+  get("stop").firstChild.textContent=quick?"停止答题 ":"停止托管 ";
+  if(s.running&&prefs.follow&&!filter&&!get("workspace").hidden){
+   const active=rows.find(r=>r.state==="pending"&&(!p?.documentId||r.documentId===p.documentId&&r.number===p.number))||rows.filter(r=>r.state!=="waiting").at(-1);
+   if(active){
+    const key=s.epoch+":"+active.id;
+    if(lastFollow!==key){
+     const card=get("cards").querySelector('[data-id="'+rows.indexOf(active)+'"]');
+     if(card){lastFollow=key;const scroll=get("scroll");scroll.scrollTo({top:scroll.scrollTop+card.getBoundingClientRect().top-scroll.getBoundingClientRect().top-16,behavior:"smooth"})}
+    }
+   }
+  }else if(!s.running||!prefs.follow)lastFollow="";
  }
  async function command(m){
-  delete get("course-status").dataset.failure;const id=++seq;pending=true;get("stop").disabled=true;
+  delete get("course-status").dataset.failure;const id=++seq;pending=true;get("stop").disabled=true;get("solveNow").disabled=true;
   if(m.running===false)get("course-status").textContent="正在停止…";
   try{const s=await msg(m);if(id!==seq)return;if(!s||s.error)throw Error(s?.error||"未收到操作确认");render(s)}
   catch(e){if(id===seq){get("course-status").textContent=e.message;get("course-status").style.color="var(--status-danger)";get("course-status").dataset.failure=e.message}}
-  finally{if(id===seq){pending=false;get("stop").disabled=false}}
+  finally{if(id===seq){pending=false;get("stop").disabled=false;get("solveNow").disabled=false}}
  }
  for(const key of ["course","video","quiz"])get(key).onclick=()=>{
   mode=key;for(const b of get("start").querySelectorAll(".actions button"))b.setAttribute("aria-pressed",b.id===key)

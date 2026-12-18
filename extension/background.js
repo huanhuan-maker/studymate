@@ -23,7 +23,8 @@ async function control(m,s){
  const state=await read(id);if(!state)return {running:false,tabId:id,log:[],frames:{}};
  if(m.study==="update-config"&&s.frameId===0&&state.running){
   const prefs=StudyCourse.create(m,now,state.epoch);
-  for(const k of ["jump","submitQuiz","submitWork","rate","mute","review","fill"])state[k]=prefs[k];
+  for(const k of ["jump","submitQuiz","submitWork","rate","mute","review","fill","follow"])state[k]=prefs[k];
+  if(state.quick){state.jump=false;state.submitWork=false;}
   StudyCourse.log(state,"更新策略 · 作业自动提交"+(state.submitWork?"已开启":"已关闭"),now);
   await write(id,state);chrome.tabs.sendMessage(id,{study:"wake",running:true}).catch(()=>{});
  }
@@ -128,13 +129,16 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
  if(m.study==="solve"){
   const id=s.tab.id;
   const task=(jobs.get(id)||Promise.resolve()).catch(()=>{}).then(async()=>{
-   if(m.epoch){const state=await read(id);if(!state?.running||state.epoch!==m.epoch)return {cancelled:true}}
+   if(m.epoch){
+    const state=await read(id);if(!state?.running||state.epoch!==m.epoch)return {cancelled:true};
+    if(state.follow!==false&&s.tab.active)await chrome.tabs.sendMessage(id,{study:"follow-question",epoch:m.epoch,number:m.data.index+1},{documentId:s.documentId}).catch(()=>{});
+   }
    const abort=new AbortController();if(m.epoch)controllers.set(id,abort);
    abort.task=m.task;
    const progress=value=>serial(id,async()=>{
     const state=await read(id);
     if(!state?.running||state.epoch!==m.epoch)return;
-    state.progress=value?{...value,number:m.data.index+1}:null;
+    state.progress=value?{...value,number:m.data.index+1,documentId:s.documentId}:null;
     await write(id,state);
     chrome.tabs.sendMessage(id,{study:"progress"},{frameId:0}).catch(()=>{});
    });

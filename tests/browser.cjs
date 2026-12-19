@@ -19,6 +19,15 @@ async function run(){
    globalThis.requests=0;globalThis.delay=0;globalThis.failuresLeft=0;
    const original=fetch;
    globalThis.fetch=async(url,opts)=>{
+    const rawChannel=String(url)==="https://raw.githubusercontent.com/huanhuan-maker/studymate/release-channel/channel.json";
+    if(rawChannel||String(url).startsWith("https://api.github.com/repos/huanhuan-maker/studymate/releases")){
+     const version=chrome.runtime.getManifest().version;
+     globalThis.updateChecks=(globalThis.updateChecks||0)+1;
+     const current={tag_name:"v"+version,draft:false,assets:[{name:`studymate-${version}.zip`,state:"uploaded",size:100,browser_download_url:`https://github.com/huanhuan-maker/studymate/releases/download/v${version}/studymate-${version}.zip`}]};
+     const releases=globalThis.updateReleases||[current];
+     if(rawChannel)return new Response(JSON.stringify({schema:1,release:releases[0]}),{headers:{"Content-Type":"application/json"}});
+     return new Response(JSON.stringify(releases),{headers:{"Content-Type":"application/json"}});
+    }
     if(String(url)==="https://media.chaoxing.com/item.png"){globalThis.proxyCalls=(globalThis.proxyCalls||0)+1;return new Response(new Uint8Array(30),{headers:{"content-type":"image/png"}})}
     if(!String(url).includes("/chat/completions"))return original(url,opts);
     requests++;
@@ -38,6 +47,14 @@ async function run(){
      }
     }
     globalThis.imageCount=Array.isArray(content)?content.length-1:0;
+    if(text.includes("公式测试")){
+     globalThis.formulaRequest={question:JSON.parse(text.slice(text.indexOf("\n")+1)),images:imageCount};
+     if(imageCount){
+      const png=atob(content[1].image_url.url.split(",")[1]);
+      const uint32=offset=>Array.from(png.slice(offset,offset+4)).reduce((n,c)=>n*256+c.charCodeAt(0),0);
+      globalThis.formulaRequest.crop=[uint32(16),uint32(20)];
+     }
+    }
     if(text==="流式演示"){
      const packet=s=>"data: "+JSON.stringify({choices:[{delta:{content:s,reasoning_content:"PRIVATE"}}]})+"\n\n";
      const bytes=s=>new TextEncoder().encode(s);
@@ -339,6 +356,28 @@ async function run(){
    assert.equal(await worker.evaluate(()=>globalThis.proxyCalls),1);
    assert.equal(await worker.evaluate(()=>imageCount),1);await page.locator("#stop").click();
   });
+  await check("formula text and inaccessible figure crop preserve complete question data",async()=>{
+   const foreign="https://formula.invalid/math.png";
+   await context.route(foreign,route=>route.fulfill({contentType:"image/png",body:fs.readFileSync(path.join(ext,"icons/32.png"))}));
+   await page.goto(origin+"/question?formula=1");
+   await page.evaluate(foreign=>{
+    document.body.innerHTML=`<section class="questionLi"><h3>99. (单选题) 公式测试 <img src="${foreign}" data-latex="x=2" width="180" height="40"></h3><div data-study-option><input type="radio" name="q">A. 一</div><div data-study-option><input type="radio" name="q">B. 二</div></section>`;
+   },foreign);
+   await page.waitForFunction(()=>document.querySelector(".questionLi img").naturalWidth>0);
+   await open(page,false);await page.locator("#solveNow").click();await page.locator("#map .done").waitFor();
+   assert.match((await worker.evaluate(()=>formulaRequest)).question.text,/x=2/);
+   assert.equal(await worker.evaluate(()=>formulaRequest.images),0);
+   await page.locator("#stop").click();await page.locator("#stop").waitFor({state:"hidden"});
+   await page.evaluate(()=>{document.querySelector(".questionLi img").removeAttribute("data-latex");document.querySelectorAll(".questionLi input").forEach(n=>n.checked=false)});
+   await page.bringToFront();
+   const screenshot="data:image/png;base64,"+(await page.screenshot()).toString("base64");
+   await worker.evaluate(data=>{globalThis.realCapture=chrome.tabs.captureVisibleTab;chrome.tabs.captureVisibleTab=async()=>data},screenshot);
+   await page.locator("#solveNow").click();await page.waitForFunction(()=>document.querySelectorAll(".questionLi input")[1].checked);await page.locator("#map .done").waitFor();
+   assert.deepEqual(await worker.evaluate(()=>formulaRequest.crop),[180,40]);
+   assert.equal(await worker.evaluate(()=>formulaRequest.images),1);
+   await worker.evaluate(()=>chrome.tabs.captureVisibleTab=realCapture);
+   await page.locator("#stop").click();await context.unroute(foreign);
+  });
   await check("settings diagnostics query and text test use the chosen model",async()=>{
    const settings=await context.newPage();
    await settings.goto(worker.url().replace("background.js","api-settings/index.html"));
@@ -467,6 +506,73 @@ async function run(){
    assert.equal(await worker.evaluate(()=>requests),1);
    await page.locator("#studymate #stop").click();
    await worker.evaluate(()=>{delay=0});
+  });
+  await check("version notice and update package verification with rollback",async()=>{
+   const parts=(await worker.evaluate(()=>chrome.runtime.getManifest().version)).split(".").map(Number);parts[2]++;const version=parts.join(".");
+   await worker.evaluate(version=>{
+    const url=`https://github.com/huanhuan-maker/studymate/releases/download/v${version}/studymate-${version}`;
+    globalThis.updateReleases=[{tag_name:"v"+version,draft:false,prerelease:true,body:"更新测试",assets:[
+     {name:`studymate-${version}.zip`,state:"uploaded",size:100,browser_download_url:url+".zip"},
+     {name:`studymate-${version}-update.json.gz`,state:"uploaded",size:50,digest:"sha256:"+"a".repeat(64),browser_download_url:url+"-update.json.gz"}]}];
+   },version);
+   const updatePage=await context.newPage();
+   await updatePage.goto(worker.url().replace("background.js","updates/index.html"));
+   await updatePage.locator("#check").waitFor();await updatePage.locator("#check").click();
+   await updatePage.locator("#status").filter({hasText:"发现新版本 v"+version}).waitFor();
+   assert.ok(await updatePage.locator("#install").isDisabled());
+   assert.equal(await updatePage.locator("#latest").innerText(),"v"+version);
+   const marker="studymate-update-check-test-"+Date.now()+".txt";
+   fs.writeFileSync(path.join(ext,marker),"running-folder-marker");
+   try{assert.equal(await updatePage.evaluate(async name=>(await fetch(chrome.runtime.getURL(name),{cache:"no-store"})).text(),marker),"running-folder-marker")}
+   finally{fs.unlinkSync(path.join(ext,marker))}
+   const result=await updatePage.evaluate(async version=>{
+    let stage="open OPFS";
+    try{
+    const installer=StudyUpdateInstaller,root=await navigator.storage.getDirectory();
+    const encode=value=>btoa(String.fromCharCode(...new TextEncoder().encode(value)));
+    const current=chrome.runtime.getManifest();
+    const manifest={manifest_version:3,name:current.name,version,background:{service_worker:"background.js"}};
+    const make=(files)=>({schema:1,name:current.name,version,files:Object.entries(files).map(([path,value])=>({path,data:encode(value)}))});
+    async function pack(bundle){
+     const bytes=await new Response(new Blob([JSON.stringify(bundle)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+     const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
+     return {bytes,release:{version,bundle:{size:bytes.byteLength,digest:"sha256:"+hash}}};
+    }
+    const old=JSON.stringify({manifest_version:3,name:current.name,version:current.version,background:{service_worker:"background.js"}});
+    async function write(directory,name,value){const w=await (await directory.getFileHandle(name,{create:true})).createWritable();await w.write(value);await w.close()}
+    async function read(directory,name){return (await (await directory.getFileHandle(name)).getFile()).text()}
+    async function rejects(fn){try{await fn();return false}catch{return true}}
+    stage="create fixture";
+    const dir=await root.getDirectoryHandle("update-test-"+crypto.randomUUID(),{create:true});
+    await write(dir,"manifest.json",old);await write(dir,"background.js","old background");
+    const source={"manifest.json":JSON.stringify(manifest),"background.js":"new background","new.js":"new file"};
+    const {bytes,release}=await pack(make(source));
+    stage="decode bundle";
+    const files=await installer.decodeBundle(bytes,release);
+    const wrongDigest=await rejects(()=>installer.decodeBundle(bytes,{...release,bundle:{...release.bundle,digest:"sha256:"+"b".repeat(64)}}));
+    const bad=await pack(make({...source,"../outside.js":"escape"}));
+    const traversal=await rejects(()=>installer.decodeBundle(bad.bytes,bad.release));
+    const wrongFolder=await rejects(()=>installer.verifyRoot(dir));
+    let failed=false;
+    const failing={getDirectoryHandle:dir.getDirectoryHandle.bind(dir),removeEntry:dir.removeEntry.bind(dir),getFileHandle:async(name,options)=>{
+     const handle=await dir.getFileHandle(name,options);
+     if(name==="manifest.json"&&options?.create&&!failed){failed=true;return {getFile:handle.getFile.bind(handle),createWritable:async()=>{throw Error("simulated disk failure")}}}
+     return handle;
+    }};
+    stage="rollback";
+    const rollback=await rejects(()=>installer.applyFiles(failing,files,version));
+    const restored=await read(dir,"background.js")==="old background"&&await read(dir,"manifest.json")===old&&await rejects(()=>read(dir,"new.js"));
+    stage="successful apply";
+    const backup=await installer.applyFiles(dir,files,version);
+    stage="verify backup";
+    const previous=await dir.getDirectoryHandle(backup);
+    return {wrongDigest,traversal,wrongFolder,rollback,restored,updated:await read(dir,"background.js")==="new background"&&JSON.parse(await read(dir,"manifest.json")).version===version,backup:await read(previous,"background.js")==="old background"};
+    }catch(error){throw Error(stage+": "+error.name+": "+error.message)}
+   },version);
+   assert.ok(Object.values(result).every(Boolean),JSON.stringify(result));
+   await updatePage.close();await page.bringToFront();await page.goto(origin+"/question?updates=1");await open(page,false);
+   await page.locator("#updateNotice").filter({hasText:version}).waitFor();
+   await worker.evaluate(async()=>{globalThis.updateReleases=null;await chrome.storage.local.remove("study-update-state")});
   });
   fs.writeFileSync("test-results/browser.json",JSON.stringify({passed,failures},null,2));
   assert.equal(failures.length,0,failures.join("\n"));

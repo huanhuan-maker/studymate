@@ -13,6 +13,7 @@
  <button id="settings" title="API 设置"><i class="dot"></i><span id="model">API 设置</span></button>
  <button id="dock" title="切换停靠或浮层">${icon("dock")}</button><button id="min" title="最小化">${icon("min")}</button><button id="close" title="关闭侧栏">${icon("close")}</button></header>
  <div class="tabs"><button id="talk" aria-pressed="true">${icon("chat")}对话问答</button><button id="manage" aria-pressed="false">${icon("play")}课程托管<i class="dot" hidden></i></button><button id="solveNow" aria-pressed="false">解题助手</button></div>
+ <button id="updateNotice" hidden>发现新版本 · 查看更新 →</button>
  <div class="view" id="conversation"><button id="mini" hidden></button><div id="messages" role="log">
  <div id="intro"><div class="eyebrow">当前页面</div><h2 id="contextTitle">学习笔记</h2><p>输入题号重答，或用 Ctrl + V 粘贴截图。</p>
  <button id="setup">${icon("tune")}<div>配置答题 API<small>连接本机 Magpie 或其他模型</small></div><span>→</span></button>
@@ -21,7 +22,7 @@
  <footer><div id="status" role="status"></div><div id="composer"><div id="images"></div>
  <textarea rows="1" aria-label="输入问题" placeholder="提问，或粘贴截图…"></textarea>
  <button id="selection" hidden>翻译选中内容</button><div class="bar"><button id="capture">${icon("capture")}框选截图</button><button id="summary">${icon("doc")}总结本页</button><button id="more">更多 ▾</button><button id="send" title="发送">${icon("send")}</button></div></div>
- <div id="moreMenu" hidden><button id="appearance">切换外观</button><button id="document">文档总结</button><button id="history">聊天记录</button><button id="translate">翻译</button><button id="calculator">计算</button></div></footer></div>
+ <div id="moreMenu" hidden><button id="appearance">切换外观</button><button id="document">文档总结</button><button id="history">聊天记录</button><button id="translate">翻译</button><button id="calculator">计算</button><button id="updates">版本与更新</button></div></footer></div>
  <div class="view" id="workspace" hidden><section id="hero"><div id="courseName"></div><div id="meter"><strong id="count"></strong><span id="overall"></span><span id="percentage"></span></div><div class="track"><div id="progress"></div></div>
  <div id="course-status" role="status">准备开始</div><div id="meta">选择本次任务，可在下方调整策略</div>
  <div id="start"><div class="actions"><button aria-pressed="true" id="course">视频与答题</button><button id="video">仅视频</button><button id="quiz">仅答题</button></div><button class="primary" id="launch">开始托管</button></div><button id="stop" hidden>停止托管 <kbd>Esc</kbd></button></section>
@@ -79,7 +80,7 @@
  function saveLayout(){chrome.storage.local.set({layout:{width,docked}})}
  function open(visible,mini=false){
   panel.hidden=!visible;get("pill").hidden=!mini;layout();
-  if(visible){refresh();api();if(!get("conversation").hidden)input.focus()}
+  if(visible){refresh();api();checkUpdate();if(!get("conversation").hidden)input.focus()}
  }
  window.addEventListener("resize",layout);
  get("grip").onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);e.target.onpointermove=ev=>{width=Math.min(480,Math.max(320,innerWidth-ev.clientX));layout()};e.target.onlostpointercapture=()=>{e.target.onpointermove=null;saveLayout()}};
@@ -139,6 +140,15 @@
  }
  get("send").onclick=()=>send();input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(!busy)send()}};
  get("settings").onclick=get("setup").onclick=()=>msg({magpieAction:"open-api-settings"});
+ get("updates").onclick=get("updateNotice").onclick=()=>msg({study:"open-update"});
+ async function checkUpdate(){
+  const state=await msg({study:"update-status"}).catch(()=>null);
+  get("updateNotice").hidden=!state?.available;
+  if(state?.available)get("updateNotice").textContent="新版本 v"+state.latest.version+" · 查看更新 →";
+ }
+ chrome.storage.onChanged?.addListener((changes,area)=>{
+  if(area==="local"&&changes["study-update-state"]&&!panel.hidden)checkUpdate();
+ });
  async function api(){
   const data=await msg({study:"api-status"});if(!data)return;
   get("settings").querySelector("i").style.background=data.latency?"var(--status-success)":data.saved?"var(--text-secondary)":"var(--brand-gold)";

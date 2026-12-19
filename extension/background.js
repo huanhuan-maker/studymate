@@ -1,4 +1,4 @@
-importScripts("api-settings/config.js","solver.js","context-chat/background.js","course-core.js");
+importScripts("api-settings/config.js","solver.js","context-chat/background.js","course-core.js","updates/release.js","updates/background.js");
 const locks=new Map(),jobs=new Map(),controllers=new Map();
 function serial(id,task){
  const next=(locks.get(id)||Promise.resolve()).catch(()=>{}).then(task);locks.set(id,next);
@@ -8,6 +8,10 @@ const key=id=>"course:"+id,read=async id=>(await chrome.storage.session.get(key(
 const write=(id,state)=>chrome.storage.session.set({[key(id)]:state});
 async function control(m,s){
  const id=s.tab.id,now=Date.now();
+ if(m.study==="course"&&m.running||m.study==="retry"){
+  const {"study-update-installing":installing}=await chrome.storage.session.get("study-update-installing");
+  if(installing&&now-installing<300000)return {error:"知伴正在更新，请稍后启动"};
+ }
  if(m.study==="course"){
   if(s.frameId!==0)return {error:"请从主页面启动助手"};
   if(m.running&&!StudyCourse.supported(s.url))return {error:"当前域名尚未适配课程托管"};
@@ -97,6 +101,7 @@ async function toggleWorkspace(tab){
 chrome.action.onClicked.addListener(toggleWorkspace);
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
  if(s.id!==chrome.runtime.id||!s.tab)return;
+ if(m.study==="open-update"&&s.frameId===0){chrome.tabs.create({url:chrome.runtime.getURL("updates/index.html")});return;}
  if(["course","course-state","frame-report","navigate","course-log","retry","media-claim","update-config","submission"].includes(m.study)){
   serial(s.tab.id,()=>control(m,s)).then(reply,e=>reply({error:String(e.message)}));return true;
  }
@@ -125,6 +130,9 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
  }
  if(m.study==="fetch-image"&&StudyCourse.supported(s.url)&&s.tab.active){
   loadImage(m.url,id,m.epoch).then(data=>reply({data}),()=>reply({error:"题图无法读取，请粘贴截图"}));return true;
+ }
+ if(m.study==="capture-figure"&&StudyCourse.supported(s.url)&&s.frameId===0&&s.tab.active){
+  captureFigure(m,s).then(data=>reply({data}),()=>reply({error:"当前题图无法截图"}));return true;
  }
  if(m.study==="solve"){
   const id=s.tab.id;
@@ -189,4 +197,27 @@ async function loadImage(src,id,epoch){
   for(let i=0;i<value.length;i+=8192)bytes+=String.fromCharCode(...value.subarray(i,i+8192));
  }
  return "data:"+mime+";base64,"+btoa(bytes);
+}
+
+async function captureFigure(m,s){
+ const {rect:r,viewport:v,epoch}=m,id=s.tab.id;
+ if(!r||!v||![r.x,r.y,r.width,r.height,v.width,v.height].every(Number.isFinite)||r.x<0||r.y<0||r.width<2||r.height<2||r.x+r.width>v.width||r.y+r.height>v.height)throw Error();
+ const active=async()=>{
+  const state=await read(id),[tab]=await chrome.tabs.query({active:true,windowId:s.tab.windowId});
+  return state?.running&&state.epoch===epoch&&state.frames?.[0]?.documentId===s.documentId&&tab?.id===id;
+ };
+ if(!await active())throw Error();
+ const screenshot=await chrome.tabs.captureVisibleTab(s.tab.windowId,{format:"png"});
+ if(!await active())throw Error();
+ const bitmap=await createImageBitmap(await (await fetch(screenshot)).blob());
+ try{
+  const sx=bitmap.width/v.width,sy=bitmap.height/v.height;
+  const scale=Math.min(1,1600/(r.width*sx));
+  const canvas=new OffscreenCanvas(Math.max(1,Math.round(r.width*sx*scale)),Math.max(1,Math.round(r.height*sy*scale)));
+  canvas.getContext("2d").drawImage(bitmap,r.x*sx,r.y*sy,r.width*sx,r.height*sy,0,0,canvas.width,canvas.height);
+  const bytes=new Uint8Array(await (await canvas.convertToBlob({type:"image/png"})).arrayBuffer());
+  if(bytes.length>5000000)throw Error();
+  let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return "data:image/png;base64,"+btoa(binary);
+ }finally{bitmap.close()}
 }

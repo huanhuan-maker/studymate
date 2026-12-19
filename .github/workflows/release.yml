@@ -23,6 +23,7 @@ jobs:
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium
       - run: npm run test:browser
+      - run: node tests/update-install.cjs
       - run: python scripts/preview.py
       - run: node tests/preview.cjs
       - run: python scripts/package.py
@@ -30,7 +31,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: studymate
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*-update.json.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -43,4 +46,10 @@ jobs:
           generate_release_notes: true
           files: |
             dist/*.zip
+            dist/*-update.json.gz
             dist/StudyMate-*.html
+      - name: Publish update channel
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publish_channel.py

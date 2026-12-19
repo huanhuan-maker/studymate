@@ -28,13 +28,38 @@
   body.textContent=box.dataset.answer=text;box.dataset.reason=analysis;hint.textContent=analysis?"解题依据 · "+analysis:"";
   card.append(copy,body,hint);box.shadowRoot.replaceChildren(style,card);
  }
- async function image(q){
+ async function captureImage(node,epoch){
+  if(window!==top||document.visibilityState!=="visible")return "";
+  const inView=r=>r.width>=2&&r.height>=2&&r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;
+  if(!inView(node.getBoundingClientRect())&&session.follow!==false){
+   node.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+   await new Promise(r=>setTimeout(r,150));
+  }
+  const rect=node.getBoundingClientRect();
+  if(!inView(rect)||!node.isConnected||!await alive(epoch))return "";
+  // Refuse a crop covered by the assistant, a floating panel, or another element.
+  for(const [x,y] of [[rect.left+1,rect.top+1],[rect.right-1,rect.bottom-1],[rect.left+rect.width/2,rect.top+rect.height/2]]){
+   if(document.elementFromPoint(x,y)!==node)return "";
+  }
+  const viewport={width:innerWidth,height:innerHeight};
+  const r=await send({study:"capture-figure",epoch,rect:{x:rect.left,y:rect.top,width:rect.width,height:rect.height},viewport}).catch(()=>null);
+  const current=node.getBoundingClientRect();
+  if(!node.isConnected||innerWidth!==viewport.width||innerHeight!==viewport.height||["left","top","width","height"].some(k=>Math.abs(current[k]-rect[k])>1))return "";
+  return r?.data||"";
+ }
+ async function image(q,epoch){
   if(!q.image)return "";
   if(!q.image.complete||!q.image.naturalWidth)throw Error("题图未加载完成，请稍后重试");
   const canvas=document.createElement("canvas"),ratio=Math.min(1,1600/q.image.naturalWidth);
   canvas.width=Math.round(q.image.naturalWidth*ratio);canvas.height=Math.round(q.image.naturalHeight*ratio);
   try{canvas.getContext("2d").drawImage(q.image,0,0,canvas.width,canvas.height);return canvas.toDataURL("image/png")}
-  catch{const r=await send({study:"fetch-image",url:q.image.currentSrc||q.image.src,epoch:session.epoch});if(!r?.data)throw Error("题图无法读取，请粘贴截图到侧栏提问");return r.data}
+  catch{
+   const r=await send({study:"fetch-image",url:q.image.currentSrc||q.image.src,epoch}).catch(()=>null);
+   if(r?.data)return r.data;
+   const captured=await captureImage(q.image,epoch);
+   if(captured)return captured;
+   throw Error("题图无法读取，请将题图滚动到可见区域并点击工具栏知伴后重试，或粘贴截图提问");
+  }
  }
  async function solve(q,epoch){
   if(answerBusy)return;
@@ -44,7 +69,9 @@
   try{
    if(q.images.length>4)throw Error("题图超过四张，请分批截图提问");
    if(q.encrypted)throw Error("检测到特殊字体，请使用截图提问");
-   const [picture,...extraImages]=await Promise.all(q.images.slice(0,4).map(imageNode=>image({image:imageNode})));
+   const pictures=[];
+   for(const imageNode of q.images) pictures.push(await image({image:imageNode},epoch));
+   const [picture,...extraImages]=pictures;
    if(session.unansweredOnly!==false&&!q.popup&&adapter.answered(q)){
     jobs.delete(q.signature);
     show(q,"第"+q.number+"题 已有答案，保留原内容");
@@ -54,7 +81,7 @@
    const observer=new MutationObserver(()=>{if(!q.row.isConnected){observer.disconnect();send({study:"cancel-solve",task}).catch(()=>{})}});
    observer.observe(document.documentElement,{childList:true,subtree:true});
    const response=await send({study:"solve",epoch,task,data:{extraImages,questionText:q.stem,questionType:q.type,
-    options:q.options.map(adapter.text),blankNum:q.blankCount,sharedBlankEditor:q.sharedBlankEditor,index:q.number-1,questionFrom:q.popup?"video":"work",
+    options:q.optionTexts,blankNum:q.blankCount,sharedBlankEditor:q.sharedBlankEditor,index:q.number-1,questionFrom:q.popup?"video":"work",
     ...(q.programOutput?{programOutput:true,answerFieldCount:q.fields.length}:{}),
     ...(picture?{base64:picture,llmType:"img"}:{})}}).finally(()=>observer.disconnect());
    if(response.cancelled||!q.row.isConnected||!await alive(epoch)){if(jobs.get(q.signature)?.state==="pending")jobs.delete(q.signature);return}

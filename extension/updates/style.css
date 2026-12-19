@@ -1,0 +1,8 @@
+.version-card{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:16px;background:var(--bg-subtle);border:1px solid var(--border-hairline);padding:18px;border-radius:12px;margin:22px 0 12px}
+.version-card strong{display:block;font-size:25px;letter-spacing:-.7px;font-variant-numeric:tabular-nums}
+.setting-line{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;border-bottom:1px solid var(--border-hairline)}
+.setting-line p,#install-hint,#backup{font-size:13px;margin-top:5px;overflow-wrap:anywhere}
+#update-actions,#notes-section,#managed{margin-top:20px}
+#notes{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg-subtle);border-radius:9px;padding:14px;font:13px/1.6 var(--font-sans);max-height:280px;overflow:auto}
+a{color:var(--brand-primary)}
+@media(max-width:520px){.version-card{grid-template-columns:1fr 1fr}.version-card button{grid-column:1/-1}}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>知伴 · 版本与更新</title>
+  <link rel="stylesheet" href="/api-settings/style.css">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./release.js"></script>
+  <script defer src="./installer.js"></script>
+  <script defer src="./page.js"></script>
+</head>
+<body>
+  <main>
+    <nav>
+      <strong><img src="/icons/32.png" width="26" alt="">知伴 StudyMate</strong>
+      <small>工作空间</small>
+      <a href="/api-settings/index.html">API 设置</a>
+      <a href="/study-tools/index.html">截图搜题</a>
+      <a href="/study-tools/document.html">文档总结</a>
+      <a href="/study-tools/history.html">聊天记录</a>
+      <a href="/updates/index.html" aria-current="page">版本与更新</a>
+    </nav>
+    <article>
+      <header><h1>版本与更新</h1><p>知伴的发布版本、检查状态和安装管理。</p></header>
+      <section class="version-card">
+        <div><small>当前版本</small><strong id="current">—</strong></div>
+        <div><small>最新版本</small><strong id="latest">—</strong></div>
+        <button id="check" type="button">检查更新</button>
+      </section>
+      <p id="status" role="status" aria-live="polite">正在读取版本状态…</p>
+      <p id="check-fallback" hidden><a href="https://github.com/huanhuan-maker/studymate/releases" target="_blank" rel="noopener noreferrer">打开 GitHub 发布页</a></p>
+      <section id="preview-controls" hidden>
+        <div class="setting-line"><div><b>自动检查更新</b><p>浏览器启动后及每 12 小时检查 GitHub 发布版本。</p></div><button id="auto" class="switch" type="button" role="switch" aria-label="自动检查更新" aria-checked="true"></button></div>
+        <div class="setting-line"><div><b>原安装目录</b><p id="folder">首次更新需要选择并授权包含 manifest.json 的目录。</p></div><button id="choose" type="button">选择目录</button></div>
+        <div id="update-actions" hidden>
+          <p>更新会重新加载扩展。请先保存网页内容，并停止课程托管或解题任务。</p>
+          <div class="magpie-form-actions"><button id="install" class="magpie-primary" type="button" disabled>立即更新</button><a id="download" target="_blank" rel="noopener noreferrer">手动下载 ZIP</a></div>
+          <p id="install-hint"></p>
+        </div>
+        <section id="notes-section" hidden><h2>发布说明</h2><pre id="notes"></pre><a id="release" target="_blank" rel="noopener noreferrer">查看 GitHub 发布页</a></section>
+        <p id="backup" hidden></p>
+      </section>
+      <section id="managed" hidden><p>此安装方式由浏览器负责下载和安装更新。</p></section>
+    </article>
+  </main>
+</body>
+</html>

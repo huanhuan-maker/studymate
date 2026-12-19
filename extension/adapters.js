@@ -14,6 +14,16 @@
  const visible=n=>!!n&&n.getClientRects().length>0&&getComputedStyle(n).display!=="none"&&getComputedStyle(n).visibility!=="hidden";
  const first=(root,selectors)=>[...root.querySelectorAll(selectors)].find(visible);
  const clean=s=>String(s).replace(/^[A-Z][.．、\s)）]+/i,"").replace(/\s+/g,"").trim();
+ function formulaText(image){
+  const latex=(image.getAttribute("data-latex")||image.getAttribute("data-tex")||"").trim();
+  if(latex)return latex.slice(0,3000);
+  const alt=(image.getAttribute("alt")||"").trim();
+  return alt.length<=3000&&/\\[a-zA-Z]+|[=√∑∫≤≥]|\b(?:np|pd)\.[a-z]/.test(alt)?alt:"";
+ }
+ function questionText(node,original=node){
+  const formulas=[...original.querySelectorAll("img")].filter(visible).map(formulaText).filter(Boolean);
+  return [text(node),...formulas.map((formula,i)=>`公式 ${i+1}：${formula}`)].filter(Boolean).join("\n");
+ }
  function typeOf(stem,options,fields,label=""){
   const match=(label||stem.replace(/^(?:第\s*)?\d+[题.．、\s]*\s*/,"")).match(/^(?:[(（【]?\s*)(单选题|多选题|判断题|填空题|简答题|论述题|名词解释|计算题)/);
   // Some imported questions carry contradictory labels. Use the actual controls.
@@ -41,9 +51,9 @@
    const heading=first(row,'[data-study-stem],.ans-videoquiz-title,h3,.question-stem,.mark_name,.questionStem,.topic')||row;
    const source=heading===row?row.cloneNode(true):heading;
    if(source!==heading)source.querySelectorAll("[data-study-result],textarea,[contenteditable],.edui-editor").forEach(n=>n.remove());
-   const stem=text(source).replace(/\r\n?/g,"\n");const images=[...heading.querySelectorAll("img")];if(!stem&&!images.length)continue;
+   const stem=questionText(source,heading).replace(/\r\n?/g,"\n");const images=[...heading.querySelectorAll("img")].filter(n=>visible(n)&&!formulaText(n));if(!stem&&!images.length)continue;
    const options=[...row.querySelectorAll(CHAOXING_SELECTORS.options)].filter(visible);
-   for(const option of options)for(const img of option.querySelectorAll("img"))if(!images.includes(img))images.push(img);
+   for(const option of options)for(const img of option.querySelectorAll("img"))if(visible(img)&&!formulaText(img)&&!images.includes(img))images.push(img);
    const fields=options.length?[]:fieldsOf(row);
    const number=Number(stem.match(/^(?:第\s*)?(\d+)[.．、题\s]/)?.[1])||i+1;
    const popup=row.matches(CHAOXING_SELECTORS.quiz)||!!row.closest('[role="dialog"],[data-study-popup],.videoquiz,.ans-videoquiz-wrap');
@@ -54,8 +64,9 @@
    // A rich-text or multiline answer box can hold all blanks of a question.
    // Its physical field count does not establish the number of logical blanks.
    const sharedBlankEditor=type==="填空题"&&fields.length===1&&(fields[0].tagName==="TEXTAREA"||fields[0].isContentEditable);
-   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,options.map(text),type,fields.length,sharedBlankEditor,programOutput,images.map(n=>n.src)]);
-   result.push({row,number,stem,type,options,fields,popup,signature,editor:fields.length===1?fields[0]:null,
+   const optionTexts=options.map(node=>questionText(node));
+   const signature=JSON.stringify([row.id||row.dataset.id||i,stem,optionTexts,type,fields.length,sharedBlankEditor,programOutput,images.map(n=>n.src)]);
+   result.push({row,number,stem,type,options,optionTexts,fields,popup,signature,editor:fields.length===1?fields[0]:null,
     programOutput,sharedBlankEditor,blankCount:type==="填空题"&&!sharedBlankEditor?fields.length:0,
     submit:first(row,CHAOXING_SELECTORS.confirm),
     image:images[0],images,encrypted:!!row.querySelector(".font-cxsecret")||row.matches(".font-cxsecret")});

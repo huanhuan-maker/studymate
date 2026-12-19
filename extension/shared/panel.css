@@ -81,3 +81,4 @@ summary{cursor:pointer;font-weight:600}
 @container(max-width:355px){header b span,.bar button:not(#send) svg{display:none}#settings{max-width:118px}.bar button{padding:4px}}
 @media(max-height:650px){footer{margin-bottom:6px}#composer{padding:6px}#intro{padding-top:10px}#intro button{padding:8px}p{margin-bottom:12px}}
 @media(prefers-color-scheme:dark){#send,.primary{color:#061816;background:#37b7a8!important}}
+ #updateNotice{margin:0;padding:8px 14px;border:0;border-bottom:1px solid var(--border-hairline);border-radius:0;background:var(--brand-tint);color:var(--brand-primary);text-align:left;font-weight:600;flex:none}

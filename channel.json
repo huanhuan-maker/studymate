@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "release": {
+    "tag_name": "v0.4.5",
+    "draft": false,
+    "prerelease": true,
+    "body": "- GitHub 解压版新增版本与更新页面、自动检查及授权原安装目录后的一键更新；更新包验证 SHA-256，备份修改前的文件。\n- 公式题优先读取页面提供的公式文字，跨域题图读取失败时，可在获准的当前页面截取图像本身。",
+    "assets": [
+      {
+        "name": "studymate-0.4.5.zip",
+        "state": "uploaded",
+        "size": 1608137,
+        "digest": "sha256:b77d2368144d37299403916d929e8597d107fc6f1954dd90259669c2898536a9",
+        "browser_download_url": "https://github.com/huanhuan-maker/studymate/releases/download/v0.4.5/studymate-0.4.5.zip"
+      },
+      {
+        "name": "studymate-0.4.5-update.json.gz",
+        "state": "uploaded",
+        "size": 1901104,
+        "digest": "sha256:1f343f66902ae9eb8ea023701aff256088f9f6b325824aa42361365732c954c2",
+        "browser_download_url": "https://github.com/huanhuan-maker/studymate/releases/download/v0.4.5/studymate-0.4.5-update.json.gz"
+      }
+    ]
+  }
+}

@@ -1,24 +1,24 @@
 {
   "schema": 1,
   "release": {
-    "tag_name": "v0.4.5",
+    "tag_name": "v0.4.6",
     "draft": false,
     "prerelease": true,
-    "body": "- GitHub 解压版新增版本与更新页面、自动检查及授权原安装目录后的一键更新；更新包验证 SHA-256，备份修改前的文件。\n- 公式题优先读取页面提供的公式文字，跨域题图读取失败时，可在获准的当前页面截取图像本身。",
+    "body": "- 改进学习通填空题和简答题的编辑器同步，补全输入、变更与失焦通知，减少答案已填入但答题卡颜色未更新的情况。\n- 文字题显示“已填入”。答题卡颜色延迟时提示核对，不会仅因题号白底重复答题或扣减进度。\n- 编辑器提供关联表单时同步核对写入内容，发现不一致会提示手动检查。请以学习通的暂存结果为准。",
     "assets": [
       {
-        "name": "studymate-0.4.5.zip",
+        "name": "studymate-0.4.6.zip",
         "state": "uploaded",
-        "size": 1608137,
-        "digest": "sha256:b77d2368144d37299403916d929e8597d107fc6f1954dd90259669c2898536a9",
-        "browser_download_url": "https://github.com/huanhuan-maker/studymate/releases/download/v0.4.5/studymate-0.4.5.zip"
+        "size": 1609636,
+        "digest": "sha256:56c5845bb73e768162f94860c059f4eb070e34f7a10dea0a9f246ce6a34c202a",
+        "browser_download_url": "https://github.com/huanhuan-maker/studymate/releases/download/v0.4.6/studymate-0.4.6.zip"
       },
       {
-        "name": "studymate-0.4.5-update.json.gz",
+        "name": "studymate-0.4.6-update.json.gz",
         "state": "uploaded",
-        "size": 1901104,
-        "digest": "sha256:1f343f66902ae9eb8ea023701aff256088f9f6b325824aa42361365732c954c2",
-        "browser_download_url": "https://github.com/huanhuan-maker/studymate/releases/download/v0.4.5/studymate-0.4.5-update.json.gz"
+        "size": 1902896,
+        "digest": "sha256:f6f2390b2c3544d73acbb5547689f2db14ac801f89a2707b1d207b9e6fa67fb4",
+        "browser_download_url": "https://github.com/huanhuan-maker/studymate/releases/download/v0.4.6/studymate-0.4.6-update.json.gz"
       }
     ]
   }

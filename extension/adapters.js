@@ -89,6 +89,31 @@
   if(q.options.length)return q.options.some(selected);
   return q.fields.length>0&&q.fields.every(fieldHasAnswer);
  }
+ // Read the site's own sheet without adding classes to it. Only use a white
+ // tile as a warning when multiple answered choices have a matching blue fill.
+ function sheetWarnings(questions){
+  const warnings=new Set(),sheet=document.querySelector("#topicNumberScroll");
+  if(!sheet||!questions.some(q=>q.fields.length))return warnings;
+  const cells=new Map();
+  for(const item of sheet.querySelectorAll('li[id^="answerSheet"]')){
+   const number=Number(text(item));
+   if(number)cells.set(number,cells.has(number)?null:item);
+  }
+  const colors=new Map(),blank=[];
+  for(const q of questions){
+   const cell=cells.get(q.number);
+   if(!cell||q.popup||!visible(cell)||!answered(q))continue;
+   const label=cell.getAttribute("aria-label")||cell.title||"";
+   if(q.fields.length&&/未作答|未答题|未完成/.test(label)){warnings.add(q.number);continue}
+   if(/已作答|已答题|已完成/.test(label))continue;
+   const bg=getComputedStyle(cell).backgroundColor;
+   const [r,g,b,a=1]=bg.match(/[\d.]+/g)?.map(Number)||[];
+   if(q.options.length&&a>0&&b-r>15&&b>=g)colors.set(bg,(colors.get(bg)||0)+1);
+   if(q.fields.length&&(a===0||Math.min(r,g,b)>=248))blank.push(q.number);
+  }
+  if([...colors.values()].some(count=>count>=2))for(const number of blank)warnings.add(number);
+  return warnings;
+ }
  function indexes(q,a){
   const value=String(a.option??a.answer??"").trim();
   if(q.type==="判断题"){
@@ -102,8 +127,10 @@
   if(!field?.isConnected||typeof value!=="string")return false;
   if(globalThis.StudyEditor){const result=await StudyEditor.write(field,value);if(result.handled)return result.ok}
   if(field.matches('input[type="text"]')){
+   field.focus({preventScroll:true});
    const view=field.ownerDocument.defaultView;Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype,"value").set.call(field,value);
-   for(const type of ["input","change","blur"])field.dispatchEvent(new view.Event(type,{bubbles:true}));
+   for(const type of ["input","change"])field.dispatchEvent(new view.Event(type,{bubbles:true}));
+   field.blur();
    return field.value===value;
   }
   return magpieQuestionContext.insertText(field,value,true);
@@ -138,13 +165,13 @@
   const written=[];
   for(let i=0;i<values.length;i++){
    if(preserveExisting&&fieldHasAnswer(q.fields[i]))continue;
-   if(!await write(q.fields[i],values[i]))return {ok:false,message:"编辑器写入失败"};
+   if(!await write(q.fields[i],values[i]))return {ok:false,syncFailed:true,message:"编辑器未确认写入，请核对答案并暂存"};
    written.push(i);
   }
   if(preserveExisting&&!written.length)return {ok:true,existing:true};
   const ok=written.every(i=>normalizeText(q.fields[i].value??text(q.fields[i]))===normalizeText(values[i]))&&
    (!preserveExisting||q.fields.every(fieldHasAnswer));
-  return {ok,preservedCount:values.length-written.length,written:written.map(index=>({index,value:values[index]})),message:"答案写入后校验未通过"};
+  return {ok,syncFailed:!ok,preservedCount:values.length-written.length,written:written.map(index=>({index,value:values[index]})),message:"答案写入后校验未通过"};
  }
  function requiredFrames(){
   return [...document.querySelectorAll('iframe')].filter(f=>visible(f)&&
@@ -196,6 +223,6 @@
   const todo=[...unfinished.map(f=>"待查看 · "+f.src.match(/modules\/(\w+)/)?.[1].toUpperCase()),...tabs.map(n=>"待核对 · "+text(n).slice(0,25)),...missingNumbers.map(n=>"未识别 · 第 "+n+" 题")];
   return {todo,hiddenFrames,finishedFrames,missingNumbers,reason:missingNumbers.length?"未识别题号 "+missingNumbers.join("、"):unfinished.length?"本节有未完成的文档或音频任务":tabs.length?"请核对作业或测验标签页":""};
  }
- const api={CHAOXING_SELECTORS,completed,inspectTasks,typeOf,answered,fieldHasAnswer,indexes,normalizeText,questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
+ const api={CHAOXING_SELECTORS,completed,inspectTasks,typeOf,answered,sheetWarnings,fieldHasAnswer,indexes,normalizeText,questions,fill,selected,requiredFrames,nextChapter,blocker,visible,text,fieldsOf,write,submitWork,confirmWork,workSubmitted};
  globalThis.StudyAdapter=api;
 })();

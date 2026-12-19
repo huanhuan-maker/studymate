@@ -4,4 +4,6 @@ node_modules/
 *.key
 .env*
 test-results/
+/extension/studymate-update-backup-*/
+/extension/studymate-update-check-*.txt
 __pycache__/

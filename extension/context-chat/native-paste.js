@@ -17,6 +17,11 @@
   }
   if (!isAssignmentContext()) return;
 
+  // Reloading the unpacked extension can inject the bridge again in a live tab.
+  const bridge = Symbol.for("studymate.editor.bridge");
+  if (window[bridge]) return;
+  window[bridge] = true;
+
   const attached = new WeakSet();
   const editors = new WeakMap();
 
@@ -81,6 +86,44 @@
     editorFor(doc)?.fireEvent?.("contentchange");
   }
 
+  function writeEditor(editor, field, value) {
+    const view = field.ownerDocument.defaultView;
+    const previous = document.activeElement;
+    const escaped = value.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/\r?\n/g,"<br>");
+    // UEditor forwards native events differently across versions. Don't call
+    // the site's blur handler twice if it already saw the native focus change.
+    let blurred = false;
+    const onBlur = () => { blurred = true; };
+    const observe = typeof editor.addListener === "function" && typeof editor.removeListener === "function";
+    if (observe) editor.addListener("blur", onBlur);
+    try {
+      field.focus({preventScroll:true});
+      editor.setContent(escaped, false);
+      editor.fireEvent?.("contentchange");
+      editor.sync?.();
+      field.dispatchEvent(new view.InputEvent("input", {bubbles:true,inputType:"insertReplacementText",data:value}));
+      field.dispatchEvent(new view.Event("change", {bubbles:true}));
+      field.dispatchEvent(new view.KeyboardEvent("keyup", {bubbles:true,key:"Unidentified"}));
+      field.blur();
+      if (!blurred) editor.fireEvent?.("blur");
+    } finally {
+      if (observe) editor.removeListener("blur", onBlur);
+      if (previous?.isConnected && previous !== document.body && previous !== view.frameElement)
+        previous.focus({preventScroll:true});
+    }
+    const norm = s => s.replace(/\r\n/g,"\n").replace(/[ \t]+/g," ").trim();
+    if (!field.isConnected || norm(field.innerText ?? field.textContent) !== norm(value)) return false;
+    // Some versions expose the form control receiving the serialized HTML.
+    const control = editor.textarea;
+    if (control?.tagName === "TEXTAREA" && control.isConnected) {
+      const template = document.createElement("template");
+      template.innerHTML = control.value;
+      const compact = s => s.replace(/[\s\u200B\uFEFF]/g, "");
+      if (compact(template.content.textContent) !== compact(value)) return false;
+    }
+    return true;
+  }
+
   window.addEventListener("message", event => {
     const data=event.data;
     if(event.source!==window||event.origin!==location.origin||data?.channel!=="studymate-editor-write"||
@@ -92,14 +135,8 @@
     const reply=(handled,ok)=>window.postMessage({channel:"studymate-editor-result",token:data.token,handled,ok},location.origin);
     if(!editor||!field?.isContentEditable){reply(false,false);return}
     try{
-      const escaped=data.text.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])).replace(/\r?\n/g,"<br>");
       if(typeof editor.setContent!=="function"){reply(false,false);return}
-      editor.setContent(escaped,false);
-      editor.sync?.();
-      editor.fireEvent?.("contentchange");
-      field.dispatchEvent(new field.ownerDocument.defaultView.Event("input",{bubbles:true}));
-      const norm=s=>s.replace(/\r\n/g,"\n").replace(/[ \t]+/g," ").trim();
-      reply(true,norm(field.innerText??field.textContent)===norm(data.text));
+      reply(true,writeEditor(editor,field,data.text));
     }catch{reply(true,false)}
   });
 

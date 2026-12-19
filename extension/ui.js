@@ -186,7 +186,7 @@
  for(const k in switches)get(k).onclick=()=>{prefs[k]=!prefs[k];change()};
  for(const b of get("rate").children)b.onclick=()=>{prefs.rate=Number(b.dataset.rate);change()};
  function cards(){
-  const items=rows.filter(r=>r.state!=="waiting"&&(!filter||r.state==="error"));
+  const items=rows.filter(r=>r.state!=="waiting"&&(!filter||["error","manual"].includes(r.state)));
   const hash=JSON.stringify([items,filter,rows.length]);if(hash===lastCards)return;lastCards=hash;
   get("results").hidden=!rows.length;
   const failures=rows.filter(r=>["manual","error"].includes(r.state)).length;
@@ -201,8 +201,9 @@
    const card=make("section","");card.className="card "+r.state;
    card.dataset.id=rows.indexOf(r);
    const title=make("div","");title.className="resultHeading";
-   const label=r.supplemented?"已补齐":({existing:"已作答 · 跳过",done:"已校验",manual:"待处理",error:"未完成",pending:"解答中",submitted:"等待确认"}[r.state]||"待处理");
+   const label=r.supplemented?"已补齐":({existing:"已作答 · 跳过",done:r.textField?"已填入":"已校验",manual:"待处理",error:"未完成",pending:"解答中",submitted:"等待确认"}[r.state]||"待处理");
    title.append(make("b",String(r.number).padStart(2,"0")),make("strong",r.text.replace(/^第\s*\d+\s*题(?:未完成)?\s*/,"")),make("span",label));card.append(title);
+   if(r.sheetWarning)card.append(make("small","答题卡颜色可能延迟更新，请以学习通暂存结果为准。"));
    if(r.analysis)card.append(make("small",r.analysis));
    function action(label,fn){const b=make("button",label);b.onclick=fn;card.append(b)}
    action("定位",()=>msg({study:"locate",documentId:r.documentId,number:r.number}));
@@ -224,7 +225,7 @@
   const skipped=rows.filter(r=>r.state==="existing").length;
   const count=checked+skipped,total=rows.length,progress=total?count+" / "+total+" 题":"";
   get("meter").hidden=!total;
-  get("count").textContent=count;get("overall").textContent=" / "+total+(skipped||rows.some(r=>r.supplemented)?" 题已作答":" 题已校验");
+  get("count").textContent=count;get("overall").textContent=" / "+total+(skipped||rows.some(r=>r.textField)?" 题已作答":" 题已校验");
   get("percentage").textContent=total?Math.round(count*100/total)+"%":"";
   get("strategy").querySelector("summary").textContent=s.running?"策略   ·   "+prefs.rate+"×   ·   "+(prefs.fill?"自动填答":"手动填答")+(prefs.unansweredOnly?" · 仅答未完成题":" · 全部重答")+(prefs.submitWork?"   ·   自动提交开启":""):"播放与答题策略";
   const elapsed=t=>Math.max(0,Math.floor((Date.now()-t)/1000));

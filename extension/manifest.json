@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "知伴 StudyMate",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "自带 API 的学习助手，支持页面问答、截图、文档与视频复习。",
   "action": {
     "default_title": "打开知伴"

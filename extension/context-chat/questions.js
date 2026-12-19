@@ -143,7 +143,7 @@
     }
     editor.dispatchEvent(new view.Event("input", { bubbles: true }));
     editor.dispatchEvent(new view.Event("change", { bubbles: true }));
-    editor.dispatchEvent(new view.Event("blur"));
+    editor.blur();
     return true;
   }
 

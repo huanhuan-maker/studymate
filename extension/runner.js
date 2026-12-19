@@ -101,6 +101,11 @@
     jobs.set(q.signature,{state:"manual",message:"仅显示答案，请手动填答"});return;
    }
    const filled=await adapter.fill(q,answer,{preserveExisting});
+   if(filled.syncFailed){
+    jobs.set(q.signature,{state:"manual",syncFailed:true,message:filled.message});
+    show(q,"第"+q.number+"题 "+filled.message,true);log("第"+q.number+"题 "+filled.message);
+    return;
+   }
    if(!filled.ok)throw Error(filled.message);
    if(filled.existing){
     jobs.delete(q.signature);
@@ -191,10 +196,18 @@
    if(session.exam&&session.unansweredOnly!==false){
     for(const q of questions){
      const job=jobs.get(q.signature);
-     if(!q.popup&&job?.state!=="pending"&&job?.state!=="done"&&adapter.answered(q))existing.add(q.signature);
+     if(!q.popup&&!job?.syncFailed&&job?.state!=="pending"&&job?.state!=="done"&&adapter.answered(q))existing.add(q.signature);
     }
    }
-   const resultFor=q=>existing.has(q.signature)?{state:"existing",message:"保留原答案，已跳过"}:jobs.get(q.signature);
+   // Sheet highlighting is advisory only. It can lag behind the actual answer.
+   const warnings=session.exam?adapter.sheetWarnings(questions):new Set();
+   const resultFor=q=>{
+    const job=existing.has(q.signature)?{state:"existing",message:"保留原答案，已跳过"}:jobs.get(q.signature);
+    if(!q.popup&&q.fields.length&&["done","existing"].includes(job?.state)){
+     if(!adapter.answered(q))return {state:"manual",message:"第"+q.number+"题内容已变化，请核对输入框"};
+    }
+    return job;
+   };
    const needsAnswer=q=>!jobs.has(q.signature)&&!existing.has(q.signature);
    let status="idle",detail=message;
    const error=questions.map(resultFor).find(job=>job?.state==="error");
@@ -232,9 +245,9 @@
     reason:tasks.reason,results:questions.map(q=>{
       const job=resultFor(q);
       if(job)job.id=documentId+":"+q.number;
-      if(job?.state==="existing")return {number:q.number,id:job.id,state:job.state,text:job.message,analysis:""};
+      if(job?.state==="existing")return {number:q.number,id:job.id,state:job.state,sheetWarning:warnings.has(q.number),text:job.message,analysis:""};
       const card=q.row.querySelector("[data-study-result]");
-      return {number:q.number,id:documentId+":"+q.number,state:job?.state||"waiting",supplemented:job?.supplemented===true,text:card?.dataset.answer||job?.message||"",analysis:card?.dataset.reason||""};
+      return {number:q.number,id:documentId+":"+q.number,state:job?.state||"waiting",sheetWarning:job?.state==="done"&&warnings.has(q.number),textField:!!q.fields.length,supplemented:job?.supplemented===true,text:card?.dataset.answer||job?.message||"",analysis:card?.dataset.reason||""};
     }),last:window===top&&session.jump&&!adapter.nextChapter()?(document.querySelector("[data-study-last],#prevNextFocusNext.disabled")?"已达最后一节":"未找到下一节，请核对目录"):"",
     required,signature:JSON.stringify([location.href,players.map(v=>v.currentSrc||v.src),questions.map(q=>q.signature),required])});
    if(report.inactive){stop();return}

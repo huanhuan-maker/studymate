@@ -219,9 +219,61 @@ async function run(){
   });
   await check("rich text bridge synchronizes the editor and hidden form field",async()=>{
    await page.goto(origin+"/mooc-ans/mooc2/work/dowork?rich=1");await open(page);
+   await page.evaluate(()=>{
+    const ed=UE.instants.ed;
+    ed.textarea=document.querySelector("#saved");
+    ed.sync=()=>{ed.textarea.value=ed.body.innerHTML};
+    const listeners=new Set();
+    window.blurCount=0;
+    ed.addListener=(name,fn)=>listeners.add(fn);
+    ed.removeListener=(name,fn)=>listeners.delete(fn);
+    ed.body.addEventListener("input",()=>{ed.input=true});
+    ed.body.addEventListener("keyup",()=>{ed.keyup=true});
+    ed.body.addEventListener("blur",()=>ed.fireEvent("blur"));
+    ed.fireEvent=name=>{
+     if(name!=="blur")return;
+     for(const fn of listeners)fn();
+     window.blurCount++;
+     if(ed.input&&ed.keyup&&ed.textarea.value===ed.body.innerHTML)document.querySelector("#answerSheet1").dataset.done="yes";
+    };
+    document.body.insertAdjacentHTML("beforeend",'<ul id="topicNumberScroll"><li id="answerSheet1">1</li></ul>');
+   });
    await page.locator("#studymate #quiz").click();await page.locator("#studymate #launch").click();
-   await page.waitForFunction(()=>document.querySelector("#saved").value.includes("a < b"));
+   await page.locator('#answerSheet1[data-done="yes"]').waitFor();
+   assert.equal(await page.evaluate(()=>window.blurCount),1);
+   assert.equal(await page.locator("#saved").inputValue(),"当 a &lt; b 时成立。");
+   await page.locator("#cards .done").filter({hasText:"已填入"}).waitFor();
+   await page.locator("#studymate #stop").click();
+  });
+  await check("answer sheet flags unmarked text and recovers without overwriting or another request",async()=>{
+   await page.goto(origin+"/mooc-ans/mooc2/work/dowork?rich=1");
+   await page.evaluate(()=>{
+    const choice=n=>'<section class="questionLi"><h3>'+n+'. (单选题) 示例</h3><label class="answerBg"><input type="radio" checked>A</label></section>';
+    document.querySelector("h3").textContent="43. (简答题) 写出成立条件";
+    document.body.insertAdjacentHTML("afterbegin",choice(27)+choice(28)+'<section class="questionLi"><h3>29. (填空题) 已做</h3><textarea>保留内容</textarea></section>');
+    document.body.insertAdjacentHTML("beforeend",'<style>.blue{background:#bdd8ff}</style><ul id="topicNumberScroll"><li class="blue" id="answerSheet27">27</li><li class="blue" id="answerSheet28">28</li><li id="answerSheet29">29</li><li id="answerSheet43">43</li></ul>');
+   });
+   await worker.evaluate(()=>{requests=0});
+   await open(page,false);await page.locator("#solveNow").click();
+   await page.locator("#cards .card").filter({hasText:"答题卡颜色可能延迟"}).nth(1).waitFor();
+   assert.equal(await page.locator("#count").textContent(),"4");
+   assert.equal(await page.locator("#cards .manual").count(),0);
+   assert.equal(await page.locator("#answerSheet43").getAttribute("class"),null);
    assert.equal(await page.locator("#saved").inputValue(),"当 a < b 时成立。");
+   await page.evaluate(()=>{for(const n of [29,43])document.querySelector("#answerSheet"+n).classList.add("blue")});
+   await page.locator("#cards .card").filter({hasText:"答题卡颜色可能延迟"}).first().waitFor({state:"hidden"});
+   assert.equal(await page.locator("#count").textContent(),"4");
+   assert.equal(await page.locator(".questionLi textarea").first().inputValue(),"保留内容");
+   assert.equal(await worker.evaluate(()=>requests),1);
+   await page.locator("#studymate #stop").click();
+  });
+  await check("rich text bridge rejects stale serialized answers even when the editor looks filled",async()=>{
+   await page.goto(origin+"/mooc-ans/mooc2/work/dowork?rich=1");
+   await page.evaluate(()=>{const ed=UE.instants.ed;ed.textarea=document.querySelector("#saved");ed.sync=()=>{}});
+   await open(page,false);await page.locator("#solveNow").click();
+   await page.locator("#cards .manual").filter({hasText:"编辑器未确认写入"}).waitFor();
+   assert.equal(await page.locator("#saved").inputValue(),"");
+   assert.equal(await page.locator("#count").textContent(),"0");
    await page.locator("#studymate #stop").click();
   });
   await check("shared fill-in editors accept multiple blanks and preserve existing answers",async()=>{
@@ -352,7 +404,7 @@ async function run(){
   });
   await check("image-only cross origin question uses a restricted image fallback",async()=>{
    await page.bringToFront();await page.goto(origin+"/cross-image");await open(page);
-   await page.locator("#quiz").click();await page.locator("#launch").click();await page.locator("#cards .card").filter({hasText:"已校验"}).waitFor();
+   await page.locator("#quiz").click();await page.locator("#launch").click();await page.locator("#cards .card").filter({hasText:"已填入"}).waitFor();
    assert.equal(await worker.evaluate(()=>globalThis.proxyCalls),1);
    assert.equal(await worker.evaluate(()=>imageCount),1);await page.locator("#stop").click();
   });
